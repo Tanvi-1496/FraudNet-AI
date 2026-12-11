@@ -22,7 +22,7 @@ class SyntheticConfig:
     household_share: float = 0.12  # customers sharing a device with another customer (legit)
     cgnat_ip_count: int = 25  # carrier-grade NAT IPs shared by many legit users
     cgnat_user_share: float = 0.25
-    n_rings: int = 48
+    n_rings: int = 60
     ring_size_min: int = 3
     ring_size_max: int = 11
     careful_ring_share: float = 0.3  # rings that avoid device reuse
@@ -32,8 +32,8 @@ class SyntheticConfig:
 
 @dataclass(frozen=True)
 class SplitConfig:
-    train_end_day: int = 108  # accounts first active before this day -> train
-    val_end_day: int = 144  # [train_end, val_end) -> validation; rest -> test
+    train_end_day: int = 100  # accounts first active before this day -> train
+    val_end_day: int = 130  # [train_end, val_end) -> validation; rest -> test
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,21 @@
+# Core ML (torch is installed separately in Docker from the CPU wheel index to keep images small)
+torch>=2.5,<3
+torch-geometric==2.8.1
+numpy>=2.0,<3
+pandas>=2.2,<4
+scikit-learn>=1.5,<2
+imbalanced-learn>=0.13,<1
+networkx>=3.3,<4
+shap>=0.46,<1
+joblib>=1.4,<2
+# API
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30,<1
+python-multipart>=0.0.9,<1
+pydantic>=2.7,<3
+pydantic-settings>=2.3,<3
+SQLAlchemy>=2.0.30,<2.2
+alembic>=1.13,<2
+psycopg[binary]>=3.2,<4
+PyJWT>=2.8,<3
+bcrypt>=4.1,<6

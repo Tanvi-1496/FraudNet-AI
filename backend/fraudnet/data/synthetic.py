@@ -321,6 +321,29 @@ def generate(cfg: SyntheticConfig | None = None) -> SyntheticDataset:
                 dev, ip = b.infra(cid)
                 b.add_tx(b.ts(r.uniform(open_day, D)), "withdrawal", r.lognormal(np.log(150), 0.5), src=aid, device=dev, ip=ip, channel="atm")
 
+    # rent: legit monthly transfers to landlords (landlords legitimately collect from many payers)
+    landlords = r.choice(personal_accounts, size=max(1, len(personal_accounts) // 40), replace=False)
+    for aid in r.choice(personal_accounts, size=int(0.3 * len(personal_accounts)), replace=False):
+        aid, ll = str(aid), str(r.choice(landlords))
+        if aid == ll:
+            continue
+        rent = r.lognormal(np.log(850), 0.3)
+        lo = max(acc_open[aid], acc_open[ll])
+        for day in np.arange(lo + r.uniform(0, 30), D, 30.0):
+            dev, ip = b.infra(acc_customer[aid])
+            b.add_tx(b.ts(day), "transfer", rent, src=aid, dst=ll, device=dev, ip=ip)
+
+    # legit fast forwarders (e.g. pooling family money): received funds often move on within hours
+    forwarders = set(map(str, r.choice(personal_accounts, size=int(0.15 * len(personal_accounts)), replace=False)))
+    for row in [x for x in b.tx if x["tx_type"] == "transfer" and x["dst_account"] in forwarders]:
+        f = row["dst_account"]
+        if r.random() < 0.6 and contacts.get(f):
+            to = str(r.choice(contacts[f]))
+            day = row["timestamp"] + float(r.uniform(1, 20)) / 24
+            if day < D and to != f:
+                dev, ip = b.infra(acc_customer[f])
+                b.add_tx(day, "transfer", row["amount"] * float(r.uniform(0.7, 1.0)), src=f, dst=to, device=dev, ip=ip)
+
     # ---------------- fraud rings ----------------
     def mark(aid: str, ring: str | None, ftype: str) -> None:
         acc = b.accounts[int(aid.split("-")[1]) - 1]
@@ -339,7 +362,7 @@ def generate(cfg: SyntheticConfig | None = None) -> SyntheticDataset:
         members: list[str] = []
         member_cust: dict[str, str] = {}
         for _ in range(size):
-            open_day = max(0.0, start - float(r.uniform(0, 12)))
+            open_day = max(0.0, start - float(r.uniform(5, 60)))  # "sleeper" accounts build history first
             cid = b.new_customer(open_day - float(r.uniform(0, 5)), kyc=float(np.clip(r.beta(6, 2.5), 0, 1)), synthetic_identity=True)
             b.cust_devices[cid] = [b.new_device()]
             b.cust_ips[cid] = [b.new_ip("residential")]
@@ -366,13 +389,20 @@ def generate(cfg: SyntheticConfig | None = None) -> SyntheticDataset:
         def t_in(lo=0.0, hi=1.0):
             return start + duration * float(r.uniform(lo, hi))
 
-        # camouflage: ordinary spending by ring members
+        # camouflage: ordinary, legitimate-looking life from account opening onwards
         for m in members:
-            for _ in range(r.poisson(0.08 * duration + 1)):
-                mm = str(r.choice(low_risk_merchants))
-                dev, ip = rinfra(m)
-                b.add_tx(b.ts(max(acc_open.get(m, 0), start - 5) + r.uniform(0, duration + 5)), "payment",
-                         r.lognormal(np.log(merchant_mean[mm]), 0.6), src=m, merchant=mm, device=dev, ip=ip)
+            if m in acc_customer and acc_open.get(m, 0) < start - 60:
+                continue  # recruited existing customer: already has a real history
+            lo = acc_open.get(m, 0)
+            hi = min(D, start + duration + float(r.uniform(5, 40)))
+            fav = r.choice(low_risk_merchants, size=int(r.integers(4, 10)), replace=False)
+            for _ in range(r.poisson(r.lognormal(np.log(0.1), 0.4) * max(hi - lo, 0.0))):
+                mm = str(r.choice(fav))
+                day = float(r.uniform(lo, hi))
+                dev, ip = rinfra(m) if start <= day <= start + duration else b.infra(member_cust[m])
+                b.add_tx(b.ts(day), "payment", r.lognormal(np.log(merchant_mean[mm]), 0.6), src=m, merchant=mm, device=dev, ip=ip)
+            for day in np.arange(lo + r.uniform(0, 30), hi, 30.0):
+                b.add_tx(b.ts(day, 9), "deposit", r.lognormal(np.log(2300), 0.3), dst=m, channel="bank_transfer")
 
         collector = members[0]
         # victims send money into the ring (victims stay labelled legitimate)
@@ -380,7 +410,7 @@ def generate(cfg: SyntheticConfig | None = None) -> SyntheticDataset:
         victims = [str(v) for v in r.choice(personal_accounts, size=n_victims, replace=False) if acc_open.get(str(v), 0) < start]
         pot = 0.0
         for v in victims:
-            amt = r.lognormal(np.log(900), 0.6)
+            amt = r.lognormal(np.log(450), 0.7)
             pot += amt
             dev, ip = b.infra(acc_customer[v])
             b.add_tx(b.ts(t_in(0, 0.6)), "transfer", amt, src=v, dst=collector, device=dev, ip=ip, fraud=1, ring=ring_id)
@@ -397,11 +427,11 @@ def generate(cfg: SyntheticConfig | None = None) -> SyntheticDataset:
             else:
                 hop(day, src, None, amt, "withdrawal")
 
-        base = max(pot, 2000.0)
+        base = max(pot, 1200.0)
         for typ in typologies:
             if typ == "circular_flow" and len(members) >= 3:
                 cyc = list(r.permutation(members)[: int(r.integers(3, min(6, len(members)) + 1))])
-                amt = base * float(r.uniform(0.3, 0.8))
+                amt = base * float(r.uniform(0.15, 0.4))
                 for _ in range(int(r.integers(2, 5))):
                     day = t_in(0.1, 0.9)
                     for i in range(len(cyc)):
@@ -418,7 +448,7 @@ def generate(cfg: SyntheticConfig | None = None) -> SyntheticDataset:
                     cash_out(min(d2 + float(r.uniform(0.05, 1.5)), D - 0.01), m, share * 0.9)
             elif typ == "pass_through_chain":
                 chain = list(r.permutation(members))
-                amt = base * float(r.uniform(0.5, 0.9))
+                amt = base * float(r.uniform(0.3, 0.7))
                 day = t_in(0.2, 0.7)
                 for i in range(len(chain) - 1):
                     day = min(day + float(r.uniform(0.03, 0.5)), D - 0.02)
@@ -431,7 +461,7 @@ def generate(cfg: SyntheticConfig | None = None) -> SyntheticDataset:
                     for _ in range(int(r.integers(2, 6))):
                         b.add_tx(b.ts(t_in(0, 0.7)), "deposit", float(r.uniform(400, 990)), dst=m, channel="cash", fraud=1, ring=ring_id)
                     if m != target:
-                        hop(t_in(0.7, 1.0), m, target, float(r.uniform(1500, 4000)))
+                        hop(t_in(0.7, 1.0), m, target, float(r.uniform(600, 2500)))
         b.rings.append(
             {"ring_id": ring_id, "size": len(members), "start_day": round(start, 2), "duration_days": round(duration, 2),
              "careful": careful, "typologies": ",".join(typologies), "members": ",".join(members)}

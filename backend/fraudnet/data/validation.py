@@ -87,7 +87,7 @@ def validate_transactions(raw: pd.DataFrame) -> tuple[pd.DataFrame, ValidationRe
     df["tx_type"] = df["tx_type"].str.lower()
 
     keep = pd.Series(True, index=df.index)
-    df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce", utc=True).dt.tz_localize(None)
+    df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce", utc=True, format="mixed").dt.tz_localize(None)
     keep &= _reject(report, df["timestamp"].isna() & keep, df, "unparseable timestamp")
 
     df["amount"] = pd.to_numeric(df["amount"], errors="coerce")

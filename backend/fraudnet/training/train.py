@@ -4,9 +4,9 @@ Temporal protocol
 -----------------
 Accounts are assigned to a split by the day of their **first** transaction::
 
-    train : first active before day 108     -> graph/features from transactions before day 108
-    val   : first active in [108, 144)      -> graph/features from transactions before day 144
-    test  : first active on/after day 144   -> graph/features from all transactions (to day 180)
+    train : first active before day 100     -> graph/features from transactions before day 108
+    val   : first active in [100, 130)      -> graph/features from transactions before day 130
+    test  : first active on/after day 130   -> graph/features from all transactions (to day 180)
 
 Each split is scored on a snapshot that contains no transaction from after its cut-off,
 so no model ever sees the future of the accounts it is judged on. The models are
@@ -196,7 +196,7 @@ def _train_gnn(kind: str, snaps: dict[str, GraphSnapshot], splits: dict[str, Spl
         opt.step()
         if epoch % 5 == 0:
             ap = average_precision_score(va.y, gnn_scores(model, va_snap)[va_pos])
-            history.append({"epoch": epoch, "loss": round(float(loss), 5), "val_pr_auc": round(float(ap), 4)})
+            history.append({"epoch": epoch, "loss": round(loss.item(), 5), "val_pr_auc": round(float(ap), 4)})
             if ap > best_ap + 1e-4:
                 best_ap, best_epoch, bad = ap, epoch, 0
                 best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
@@ -257,7 +257,7 @@ def train_all(t: Tables, cfg: ExperimentConfig, out_dir: Path, data_summary: dic
     production = max(results, key=lambda n: results[n]["validation"]["pr_auc"] or 0)
     metrics = {
         "run_id": time.strftime("run-%Y%m%d-%H%M%S"),
-        "created_at": pd.Timestamp.utcnow().isoformat(),
+        "created_at": pd.Timestamp.now("UTC").isoformat(),
         "seconds": round(time.time() - t0, 1),
         "config": cfg.to_dict(),
         "data": data_summary or {},
