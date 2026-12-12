@@ -82,7 +82,7 @@ function AuditLog() {
   const actions = ['login', 'login_failed', 'user_created', 'settings_updated', 'ring_detection_run', 'ring_review', 'case_created', 'case_updated', 'case_note', 'alert_updated', 'analyst_feedback', 'csv_upload', 'transaction_scored', 'export_alerts', 'export_rings', 'export_transactions']
   return (
     <Card pad={false} title={<span className="flex items-center gap-2"><ScrollText className="size-4" />Audit log</span>} subtitle="Every sensitive action, with user, time and source IP"
-      actions={<Select ariaLabel="Action filter" value={action} onChange={(v) => { setAction(v); setPage(1) }} options={[{ value: '', label: 'All actions' }, ...actions.map((a) => ({ value: a, label: titleCase(a) }))]} />}>
+      actions={<Select ariaLabel="Action filter" className="w-52" value={action} onChange={(v) => { setAction(v); setPage(1) }} options={[{ value: '', label: 'All actions' }, ...actions.map((a) => ({ value: a, label: titleCase(a) }))]} />}>
       {q.isLoading ? <Loader /> : q.error ? <div className="p-4"><ErrorBox error={q.error} /></div> : (
         <>
           <div className="overflow-x-auto">

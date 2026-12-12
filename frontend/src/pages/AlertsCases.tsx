@@ -87,10 +87,10 @@ function AlertsTab() {
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
           <div className="relative"><Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-slate-500" />
             <input className="input w-60 pl-8" placeholder="Search title or account" value={f.q} onChange={(e) => set('q')(e.target.value)} aria-label="Search alerts" /></div>
-          <Select ariaLabel="Status" value={f.status} onChange={set('status')} options={[{ value: 'open', label: 'Open (new / ack. / escalated)' }, ...opt(ALERT_STATUSES, 'Any status').slice(1), { value: '', label: 'Any status' }]} />
-          <Select ariaLabel="Severity" value={f.severity} onChange={set('severity')} options={opt(['critical', 'high', 'medium', 'low'], 'Any severity')} />
-          <Select ariaLabel="Type" value={f.alert_type} onChange={set('alert_type')} options={opt(['transaction', 'account', 'ring'], 'Any type')} />
-          <Select ariaLabel="Source" value={f.source} onChange={set('source')} options={opt(['batch', 'live'], 'Any source')} />
+          <Select ariaLabel="Status" className="w-72" value={f.status} onChange={set('status')} options={[{ value: 'open', label: 'Open (new / ack. / escalated)' }, ...opt(ALERT_STATUSES, 'Any status').slice(1), { value: '', label: 'Any status' }]} />
+          <Select ariaLabel="Severity" className="w-40" value={f.severity} onChange={set('severity')} options={opt(['critical', 'high', 'medium', 'low'], 'Any severity')} />
+          <Select ariaLabel="Type" className="w-36" value={f.alert_type} onChange={set('alert_type')} options={opt(['transaction', 'account', 'ring'], 'Any type')} />
+          <Select ariaLabel="Source" className="w-36" value={f.source} onChange={set('source')} options={opt(['batch', 'live'], 'Any source')} />
         </div>
         {q.isLoading ? <Loader /> : q.error ? <div className="p-4"><ErrorBox error={q.error} /></div> : !q.data!.items.length ? <Empty title="No alerts match these filters" /> : (
           <>
@@ -110,12 +110,12 @@ function AlertsTab() {
                     <td><StatusBadge status={a.status} /></td>
                     <td className="text-right">
                       {can('analyst') ? (
-                        <div className="flex justify-end gap-1.5">
+                        <div className="flex justify-end gap-1 whitespace-nowrap">
                           {a.status === 'new' && <Button size="sm" variant="ghost" onClick={() => upd.mutate({ id: a.id, status: 'acknowledged' })}>Acknowledge</Button>}
                           {!['resolved', 'false_positive'].includes(a.status) && <>
                             <Button size="sm" variant="ghost" onClick={() => setCaseFor(a)} icon={<FolderPlus className="size-3.5" />}>Case</Button>
                             <Button size="sm" variant="ghost" onClick={() => upd.mutate({ id: a.id, status: 'resolved' })}>Resolve</Button>
-                            <Button size="sm" variant="ghost" onClick={() => upd.mutate({ id: a.id, status: 'false_positive' })}>False +</Button>
+                            <Button size="sm" variant="ghost" onClick={() => upd.mutate({ id: a.id, status: 'false_positive' })}>False positive</Button>
                           </>}
                           {['resolved', 'false_positive'].includes(a.status) && <Button size="sm" variant="ghost" onClick={() => upd.mutate({ id: a.id, status: 'acknowledged' })}>Reopen</Button>}
                         </div>
@@ -166,11 +166,11 @@ function CaseDetail({ id, onClose }: { id: number; onClose: () => void }) {
                 <div className="flex flex-wrap gap-2">
                   {c.status === 'open' && <Button size="sm" onClick={() => patch.mutate({ status: 'in_progress' })}>Start investigating</Button>}
                   {c.status === 'closed' && <Button size="sm" onClick={() => patch.mutate({ status: 'in_progress' })}>Reopen</Button>}
-                  <Select ariaLabel="Priority" className="h-8 text-xs" value={c.priority} onChange={(p) => patch.mutate({ priority: p })} options={['low', 'medium', 'high', 'critical'].map((p) => ({ value: p, label: `Priority: ${titleCase(p)}` }))} />
+                  <Select ariaLabel="Priority" className="h-8 w-44 text-xs" value={c.priority} onChange={(p) => patch.mutate({ priority: p })} options={['low', 'medium', 'high', 'critical'].map((p) => ({ value: p, label: `Priority: ${titleCase(p)}` }))} />
                 </div>
                 {c.status !== 'closed' && (
                   <div className="flex flex-wrap items-center gap-2">
-                    <Select ariaLabel="Resolution" className="h-8 text-xs" value={resolution} onChange={setResolution}
+                    <Select ariaLabel="Resolution" className="h-8 w-52 text-xs" value={resolution} onChange={setResolution}
                       options={[{ value: '', label: 'Choose resolution…' }, ...['confirmed_fraud', 'false_positive', 'inconclusive'].map((r) => ({ value: r, label: titleCase(r) }))]} />
                     <Button size="sm" variant="primary" disabled={!resolution} loading={patch.isPending} onClick={() => patch.mutate({ status: 'closed', resolution })}>Close case</Button>
                   </div>
@@ -220,7 +220,7 @@ function CasesTab() {
         ))}
       </div>
       <Card pad={false} title="Investigation cases" subtitle="Open a case from an alert, an account profile or a ring investigation"
-        actions={<Select ariaLabel="Case status" value={status} onChange={(v) => { setStatus(v); setPage(1) }} options={opt(['open', 'in_progress', 'closed'], 'All cases')} />}>
+        actions={<Select ariaLabel="Case status" className="w-40" value={status} onChange={(v) => { setStatus(v); setPage(1) }} options={opt(['open', 'in_progress', 'closed'], 'All cases')} />}>
         {q.isLoading ? <Loader /> : q.error ? <div className="p-4"><ErrorBox error={q.error} /></div> : !q.data!.items.length ? <Empty title="No cases yet" hint="Use “Case” on an alert, or “Open case” on an account or ring page." /> : (
           <>
             <table className="table-base">

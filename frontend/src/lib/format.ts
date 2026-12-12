@@ -24,7 +24,8 @@ export function fmtDate(s?: string | null, withTime = true) {
   })
 }
 
-export const titleCase = (s: string) => s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+export const titleCase = (s: string) =>
+  s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\b(Ip|Kyc|Id|Psi|Auc)\b/g, (w) => w.toUpperCase())
 
 export type Tier = 'low' | 'medium' | 'high' | 'critical'
 export const TIER_COLOR: Record<Tier, string> = {

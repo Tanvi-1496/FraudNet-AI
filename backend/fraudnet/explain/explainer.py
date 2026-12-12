@@ -188,11 +188,12 @@ def narrative(
         lines.append("Factors lowering the risk: " + "; ".join(f"{f['description'].lower()} ({f['display_value']})" for f in downs) + ".")
     shared_dev = [d for d in evidence.get("devices", []) if not d["hub"] and d["accounts"] > 1]
     if shared_dev:
-        n_acc = sum(len(d["other_accounts"]) for d in shared_dev)
+        n_acc = len({a for d in shared_dev for a in d["other_accounts"]})
         lines.append(f"It shares {len(shared_dev)} device(s) with {n_acc} other account(s), which is unusual outside a household.")
     sus = evidence.get("suspicious_neighbours", [])
     if sus:
-        lines.append(f"It is directly connected to {len(sus)} other high-risk account(s), e.g. {', '.join(s['account_id'] for s in sus[:3])}.")
+        ids = list(dict.fromkeys(s["account_id"] for s in sus))
+        lines.append(f"It is directly connected to {len(ids)} other high-risk account(s), e.g. {', '.join(ids[:3])}.")
     if ring:
         typ = ", ".join(v["label"].lower() for v in ring.get("typologies", {}).values())
         lines.append(f"It belongs to {ring['ring_id']} ({ring['size']} accounts, ring score {ring['score']:.0f}/100) showing: {typ}.")

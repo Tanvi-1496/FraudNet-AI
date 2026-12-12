@@ -193,10 +193,38 @@ def entity_subgraph(
     g = nx.Graph()
     g.add_nodes_from(nodes)
     g.add_edges_from((e["source"], e["target"]) for e in edges)
-    n = max(g.number_of_nodes(), 1)
-    pos = nx.spring_layout(g, seed=seed, k=1.6 / math.sqrt(n), iterations=120) if n > 1 else {k: (0.0, 0.0) for k in nodes}
-    scale = 260 * math.sqrt(n)
-    for k, (x, y) in pos.items():
-        nodes[k]["x"] = round(float(x) * scale, 1)
-        nodes[k]["y"] = round(float(y) * scale, 1)
+    for k, (x, y) in _packed_layout(g, seed).items():
+        nodes[k]["x"] = round(x, 1)
+        nodes[k]["y"] = round(y, 1)
     return {"nodes": list(nodes.values()), "edges": edges}
+
+
+def _packed_layout(g: nx.Graph, seed: int) -> dict[str, tuple[float, float]]:
+    """Force-directed layout per connected component, components packed in rows.
+
+    A single spring layout over many disconnected rings pushes them far apart, so each
+    component is laid out on its own and placed on a shelf, largest first.
+    """
+    comps = sorted(nx.connected_components(g), key=lambda c: (-len(c), min(c)))
+    boxes = []
+    for comp in comps:
+        n = len(comp)
+        radius = 70 * math.sqrt(n) if n > 1 else 0.0
+        if n > 1:
+            pos = nx.spring_layout(g.subgraph(comp), seed=seed, k=1.6 / math.sqrt(n), iterations=120)
+            pos = {k: (float(x) * radius, float(y) * radius) for k, (x, y) in pos.items()}
+        else:
+            pos = {next(iter(comp)): (0.0, 0.0)}
+        boxes.append((pos, 2 * radius + 90))
+    total = sum(d * d for _, d in boxes)
+    width = max([d for _, d in boxes] + [math.sqrt(total) * 1.6]) if boxes else 0
+    out: dict[str, tuple[float, float]] = {}
+    x = y = row_h = 0.0
+    for pos, d in boxes:
+        if x > 0 and x + d > width:
+            x, y, row_h = 0.0, y + row_h, 0.0
+        cx, cy = x + d / 2, y + d / 2
+        out.update({k: (cx + px, cy + py) for k, (px, py) in pos.items()})
+        x += d
+        row_h = max(row_h, d)
+    return out
