@@ -26,7 +26,7 @@ Everything is built from scratch, so there is no existing work to preserve.
 | Explainability | SHAP (tree models), exact linear contributions (LR), gradient×input (GNN), GAT attention over neighbours, typology evidence, template narrative | Analyst-readable output for every flagged account. |
 | Near-real-time | Submitted / uploaded transactions are scored in a micro-batch: graph rebuilt in memory, GNN re-run, alerts raised | Honest: no message-broker streaming is claimed. |
 | Database | PostgreSQL (Docker) via SQLAlchemy 2 + Alembic; SQLite for tests and quick local runs | Same ORM code path for both. |
-| Frontend | React 18 + TypeScript + Vite + Tailwind + Recharts + React Flow + TanStack Query + Lucide | As requested; React Flow for investigation graphs (layouts computed server-side). |
+| Frontend | React 19 + TypeScript + Vite + Tailwind + Recharts + React Flow + TanStack Query + Lucide | As requested; React Flow for investigation graphs (layouts computed server-side). |
 | Auth | JWT bearer tokens, bcrypt hashes, roles `admin` / `analyst` / `viewer` | Simple, testable RBAC. |
 
 ## 3. Phases and milestones
@@ -61,4 +61,8 @@ Skipped on purpose: PDF generation (CSV + printable pages cover the need without
 |---|---|
 | Synthetic data too easy → meaningless 1.0 scores | Confounders: legitimate shared devices (households), carrier-grade NAT IPs, high-volume business accounts, "careful" rings that avoid device reuse, lone account-takeover fraud, camouflage spending. |
 | PyG on Python 3.14 | Uses only pure-PyTorch convolution paths (no compiled scatter extensions). Docker uses Python 3.12. |
-| Docker engine unavailable locally | Compose files are still validated; status is reported honestly in PROGRESS.md. |
+| Docker engine unavailable locally | Resolved: the engine later became available, and `docker compose up --build` was verified end to end (see README §18). |
+
+## Outcome (2026-12-12)
+
+All eight phases were completed and pushed to `main`. Commits were grouped slightly differently from the plan above; testing was added alongside each phase rather than as a separate commit. Current status is in [PROGRESS.md](PROGRESS.md), and the changes are in [CHANGELOG.md](CHANGELOG.md).

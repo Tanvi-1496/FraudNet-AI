@@ -58,3 +58,6 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 - Synthetic data was initially too easy (Random Forest test PR-AUC 0.99). Confounders and sleeper accounts were added so the results look realistic.
 - Ring-hop timestamps are now exact fractional days, so flows keep their order.
 - Bootstrap now retrains when model weights are missing, not only when `metrics.json` is missing. Weights are not committed to git.
+- The network overview lays out each connected component separately and packs them in rows, instead of one spread-out layout.
+- The explanation narrative counts distinct accounts, with no duplicates.
+- Alert and case filter dropdowns have fixed widths; acronyms (IP, KYC, PSI, AUC) are capitalised in labels.

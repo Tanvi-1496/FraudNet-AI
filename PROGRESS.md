@@ -18,9 +18,12 @@ _Last updated: 2026-12-12_
 - Docker Compose verified end to end: PostgreSQL, in-container training, nginx proxy, all services healthy.
 - 11 genuine screenshots in `docs/screenshots/`, and a full README with real metrics.
 
+- Final audit: tests, lint, a secret scan and a frontend build all pass. GitHub Actions passed on commit `87a97aa`.
+- Release ZIP `FraudNet-AI-v1.0.0.zip` built from git (no secrets, venv, node_modules or model weights).
+
 ## Remaining
 
-- Final audit and release ZIP.
+- Nothing required. Optional: deploy to a cloud host (needs your account; see docs/DEPLOYMENT.md).
 
 ## Known issues / limitations
 
