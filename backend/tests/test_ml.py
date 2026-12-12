@@ -41,16 +41,18 @@ def test_generator_schema_and_ground_truth(small_dataset):
 
 
 def test_validation_rejects_and_cleans():
-    raw = pd.DataFrame({
-        "transaction_id": ["A1", "A1", "A2", "A3", "A4", "A5", "A6"],
-        "timestamp": ["2026-03-01 10:00", "2026-03-01 10:00", "not-a-date", "2026-03-01", "2026-03-02", "2026-03-02", "2026-03-03"],
-        "tx_type": ["transfer", "transfer", "transfer", "transfer", "payment", "teleport", "deposit"],
-        "amount": [100, 100, 5, -3, 20, 10, 50],
-        "src_account": ["X", "X", "X", "X", "X", "X", None],
-        "dst_account": ["Y", "Y", "Y", "Y", None, None, "Y"],
-        "merchant_id": [None, None, None, None, None, None, None],
-        "ip_address": ["10.0.0.1", "10.0.0.1", None, None, "bad ip!", None, None],
-    })
+    raw = pd.DataFrame(
+        {
+            "transaction_id": ["A1", "A1", "A2", "A3", "A4", "A5", "A6"],
+            "timestamp": ["2026-03-01 10:00", "2026-03-01 10:00", "not-a-date", "2026-03-01", "2026-03-02", "2026-03-02", "2026-03-03"],
+            "tx_type": ["transfer", "transfer", "transfer", "transfer", "payment", "teleport", "deposit"],
+            "amount": [100, 100, 5, -3, 20, 10, 50],
+            "src_account": ["X", "X", "X", "X", "X", "X", None],
+            "dst_account": ["Y", "Y", "Y", "Y", None, None, "Y"],
+            "merchant_id": [None, None, None, None, None, None, None],
+            "ip_address": ["10.0.0.1", "10.0.0.1", None, None, "bad ip!", None, None],
+        }
+    )
     clean, rep = validate_transactions(raw)
     assert rep.ok
     assert set(clean["transaction_id"]) == {"A1", "A6"}
@@ -154,20 +156,67 @@ def _toy_ring_tables():
     accs = [f"R{i}" for i in range(4)] + ["L1", "L2"]
     tx = []
     k = 0
-    for rep in range(2):  # circular flow R0->R1->R2->R0 on a shared device
+    for _rep in range(2):  # circular flow R0->R1->R2->R0 on a shared device
         for a, b in (("R0", "R1"), ("R1", "R2"), ("R2", "R0")):
             k += 1
-            tx.append(dict(transaction_id=f"T{k}", timestamp=ts + pd.Timedelta(hours=k), tx_type="transfer", src_account=a,
-                           dst_account=b, merchant_id=None, amount=1000 - k, device_id="DSHARED", ip_id="IPV", channel="online", is_fraud=1))
+            tx.append(
+                dict(
+                    transaction_id=f"T{k}",
+                    timestamp=ts + pd.Timedelta(hours=k),
+                    tx_type="transfer",
+                    src_account=a,
+                    dst_account=b,
+                    merchant_id=None,
+                    amount=1000 - k,
+                    device_id="DSHARED",
+                    ip_id="IPV",
+                    channel="online",
+                    is_fraud=1,
+                )
+            )
     k += 1
-    tx.append(dict(transaction_id=f"T{k}", timestamp=ts + pd.Timedelta(hours=k), tx_type="transfer", src_account="R3", dst_account="R0",
-                   merchant_id=None, amount=500, device_id="DSHARED", ip_id="IPV", channel="online", is_fraud=1))
+    tx.append(
+        dict(
+            transaction_id=f"T{k}",
+            timestamp=ts + pd.Timedelta(hours=k),
+            tx_type="transfer",
+            src_account="R3",
+            dst_account="R0",
+            merchant_id=None,
+            amount=500,
+            device_id="DSHARED",
+            ip_id="IPV",
+            channel="online",
+            is_fraud=1,
+        )
+    )
     k += 1
-    tx.append(dict(transaction_id=f"T{k}", timestamp=ts, tx_type="transfer", src_account="L1", dst_account="L2", merchant_id=None,
-                   amount=50, device_id="DHOME", ip_id="IPH", channel="online", is_fraud=0))
+    tx.append(
+        dict(
+            transaction_id=f"T{k}",
+            timestamp=ts,
+            tx_type="transfer",
+            src_account="L1",
+            dst_account="L2",
+            merchant_id=None,
+            amount=50,
+            device_id="DHOME",
+            ip_id="IPH",
+            channel="online",
+            is_fraud=0,
+        )
+    )
     t = Tables(
-        accounts=pd.DataFrame({"account_id": accs, "customer_id": accs, "account_type": "personal", "opened_at": ts - pd.Timedelta(days=5),
-                               "is_fraud": [1, 1, 1, 1, 0, 0], "ring_id": ["G1"] * 4 + [None, None]}),
+        accounts=pd.DataFrame(
+            {
+                "account_id": accs,
+                "customer_id": accs,
+                "account_type": "personal",
+                "opened_at": ts - pd.Timedelta(days=5),
+                "is_fraud": [1, 1, 1, 1, 0, 0],
+                "ring_id": ["G1"] * 4 + [None, None],
+            }
+        ),
         customers=pd.DataFrame({"customer_id": accs, "kyc_score": 0.8}),
         devices=pd.DataFrame({"device_id": ["DSHARED", "DHOME"], "device_type": "mobile"}),
         ips=pd.DataFrame({"ip_id": ["IPV", "IPH"], "ip_type": ["vpn", "residential"], "ip_address": ["10.250.0.1", "10.1.0.1"]}),

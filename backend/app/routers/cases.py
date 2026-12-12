@@ -17,10 +17,22 @@ router = APIRouter(prefix="/api/cases", tags=["cases"])
 
 def case_out(c: Case, users: dict[int, str] | None = None, notes: bool = False) -> dict:
     users = users or {}
-    out = {"id": c.id, "title": c.title, "description": c.description, "status": c.status, "priority": c.priority,
-           "account_id": c.account_id, "ring_id": c.ring_id, "alert_id": c.alert_id, "resolution": c.resolution,
-           "created_by": users.get(c.created_by), "assigned_to": c.assigned_to, "assignee": users.get(c.assigned_to),
-           "created_at": iso(c.created_at), "updated_at": iso(c.updated_at)}
+    out = {
+        "id": c.id,
+        "title": c.title,
+        "description": c.description,
+        "status": c.status,
+        "priority": c.priority,
+        "account_id": c.account_id,
+        "ring_id": c.ring_id,
+        "alert_id": c.alert_id,
+        "resolution": c.resolution,
+        "created_by": users.get(c.created_by),
+        "assigned_to": c.assigned_to,
+        "assignee": users.get(c.assigned_to),
+        "created_at": iso(c.created_at),
+        "updated_at": iso(c.updated_at),
+    }
     if notes:
         out["notes"] = [{"id": n.id, "body": n.body, "author": users.get(n.author_id), "created_at": iso(n.created_at)} for n in c.notes]
     return out
@@ -52,8 +64,13 @@ class NoteIn(BaseModel):
 
 
 @router.get("")
-def list_cases(status: str | None = Query(None, pattern="^(open|in_progress|closed)$"), page: int = 1, page_size: int = 25,
-               _: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_cases(
+    status: str | None = Query(None, pattern="^(open|in_progress|closed)$"),
+    page: int = 1,
+    page_size: int = 25,
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     stmt = select(Case)
     if status:
         stmt = stmt.where(Case.status == status)

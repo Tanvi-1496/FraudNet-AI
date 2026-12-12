@@ -15,9 +15,22 @@ STATUSES = "^(new|acknowledged|escalated|resolved|false_positive)$"
 
 
 def alert_out(a: Alert) -> dict:
-    return {"id": a.id, "created_at": iso(a.created_at), "updated_at": iso(a.updated_at), "alert_type": a.alert_type, "severity": a.severity,
-            "title": a.title, "description": a.description, "risk_score": round(a.risk_score, 4), "transaction_id": a.transaction_id,
-            "account_id": a.account_id, "ring_id": a.ring_id, "status": a.status, "assigned_to": a.assigned_to, "source": a.source}
+    return {
+        "id": a.id,
+        "created_at": iso(a.created_at),
+        "updated_at": iso(a.updated_at),
+        "alert_type": a.alert_type,
+        "severity": a.severity,
+        "title": a.title,
+        "description": a.description,
+        "risk_score": round(a.risk_score, 4),
+        "transaction_id": a.transaction_id,
+        "account_id": a.account_id,
+        "ring_id": a.ring_id,
+        "status": a.status,
+        "assigned_to": a.assigned_to,
+        "source": a.source,
+    }
 
 
 def _filtered(status, severity, alert_type, source, q):
@@ -39,11 +52,17 @@ def _filtered(status, severity, alert_type, source, q):
 
 
 @router.get("")
-def list_alerts(status: str | None = Query(None, pattern="^(open|new|acknowledged|escalated|resolved|false_positive)$"),
-                severity: str | None = Query(None, pattern="^(low|medium|high|critical)$"),
-                alert_type: str | None = Query(None, pattern="^(transaction|account|ring)$"),
-                source: str | None = Query(None, pattern="^(batch|live)$"), q: str | None = None,
-                page: int = 1, page_size: int = 25, _: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_alerts(
+    status: str | None = Query(None, pattern="^(open|new|acknowledged|escalated|resolved|false_positive)$"),
+    severity: str | None = Query(None, pattern="^(low|medium|high|critical)$"),
+    alert_type: str | None = Query(None, pattern="^(transaction|account|ring)$"),
+    source: str | None = Query(None, pattern="^(batch|live)$"),
+    q: str | None = None,
+    page: int = 1,
+    page_size: int = 25,
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     stmt = _filtered(status, severity, alert_type, source, q).order_by(Alert.created_at.desc(), Alert.id.desc())
     rows, meta = paginate(db, stmt, page, page_size)
     return {"items": [alert_out(a) for a in rows], **meta}
@@ -56,8 +75,7 @@ def alert_stats(_: User = Depends(get_current_user), db: Session = Depends(get_d
     by_type = dict(db.execute(select(Alert.alert_type, func.count()).group_by(Alert.alert_type)).all())
     day = func.date(Alert.created_at)
     daily = db.execute(select(day, func.count()).group_by(day).order_by(day.desc()).limit(30)).all()
-    return {"by_status": by_status, "open_by_severity": by_sev, "by_type": by_type,
-            "daily": [{"date": str(d), "alerts": int(c)} for d, c in reversed(daily)]}
+    return {"by_status": by_status, "open_by_severity": by_sev, "by_type": by_type, "daily": [{"date": str(d), "alerts": int(c)} for d, c in reversed(daily)]}
 
 
 @router.get("/export.csv")

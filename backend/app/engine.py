@@ -23,8 +23,7 @@ from sqlalchemy import insert, select, text, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import (Account, Alert, AppSetting, Device, FraudRing, IPAddress, Merchant, RingMember, Transaction,
-                        utcnow)
+from app.models import Account, Alert, AppSetting, Device, FraudRing, IPAddress, Merchant, RingMember, Transaction, utcnow
 from fraudnet.config import RingConfig
 from fraudnet.explain import explainer as xai
 from fraudnet.features import BEHAVIOUR_FEATURES, FEATURE_DESCRIPTIONS, Tables
@@ -45,7 +44,10 @@ DEFAULT_SETTINGS = {
 
 def load_tables(db: Session) -> Tables:
     bind = db.get_bind()
-    q = lambda sql: pd.read_sql(text(sql), bind)
+
+    def q(sql):
+        return pd.read_sql(text(sql), bind)
+
     accounts = q("SELECT account_id, customer_id, account_type, opened_at, gt_is_fraud AS is_fraud, gt_ring_id AS ring_id FROM accounts")
     accounts["is_fraud"] = accounts["is_fraud"].fillna(0).astype(int)
     accounts["opened_at"] = pd.to_datetime(accounts["opened_at"])
@@ -54,8 +56,10 @@ def load_tables(db: Session) -> Tables:
     ips = q("SELECT ip_id, ip_type, ip_address FROM ip_addresses")
     merchants = q("SELECT merchant_id, name, category, is_high_risk FROM merchants")
     merchants["is_high_risk"] = merchants["is_high_risk"].astype(bool)
-    tx = q("SELECT transaction_id, timestamp, tx_type, src_account, dst_account, merchant_id, amount, device_id, ip_id, channel, "
-           "COALESCE(gt_is_fraud, 0) AS is_fraud FROM transactions ORDER BY timestamp")
+    tx = q(
+        "SELECT transaction_id, timestamp, tx_type, src_account, dst_account, merchant_id, amount, device_id, ip_id, channel, "
+        "COALESCE(gt_is_fraud, 0) AS is_fraud FROM transactions ORDER BY timestamp"
+    )
     tx["timestamp"] = pd.to_datetime(tx["timestamp"])
     return Tables(accounts, customers, devices, ips, merchants, tx)
 
@@ -125,12 +129,30 @@ class Engine:
             scores = scores.loc[scores.index.intersection(list(account_ids))]
         prod = self.settings["production_model"]
         now = utcnow()
-        rows = [{"b_id": aid, "risk_score": float(r[prod]), "risk_tier": self.tier(float(r[prod])),
-                 "model_scores": {k: round(float(v), 4) for k, v in r.items()}, "scored_at": now}
-                for aid, r in scores.iterrows()]
+        rows = [
+            {
+                "b_id": aid,
+                "risk_score": float(r[prod]),
+                "risk_tier": self.tier(float(r[prod])),
+                "model_scores": {k: round(float(v), 4) for k, v in r.items()},
+                "scored_at": now,
+            }
+            for aid, r in scores.iterrows()
+        ]
         if rows:  # ORM bulk UPDATE by primary key
-            db.execute(update(Account), [{"account_id": r["b_id"], "risk_score": r["risk_score"], "risk_tier": r["risk_tier"],
-                                          "model_scores": r["model_scores"], "scored_at": r["scored_at"]} for r in rows])
+            db.execute(
+                update(Account),
+                [
+                    {
+                        "account_id": r["b_id"],
+                        "risk_score": r["risk_score"],
+                        "risk_tier": r["risk_tier"],
+                        "model_scores": r["model_scores"],
+                        "scored_at": r["scored_at"],
+                    }
+                    for r in rows
+                ],
+            )
 
     # ------------------------------------------------------------------ ingestion
     def ingest(self, db: Session, clean: pd.DataFrame, source: str = "upload") -> dict:
@@ -152,13 +174,21 @@ class Engine:
             # entities: create unknown accounts / devices / IPs / merchants
             known_acc = set(t.accounts["account_id"])
             new_acc = (set(clean["src_account"].dropna()) | set(clean["dst_account"].dropna())) - known_acc
-            first_ts = pd.concat([clean[["src_account", "timestamp"]].set_axis(["a", "ts"], axis=1),
-                                  clean[["dst_account", "timestamp"]].set_axis(["a", "ts"], axis=1)]).dropna().groupby("a")["ts"].min()
-            acc_rows = [{"account_id": a, "customer_id": None, "account_type": "personal", "opened_at": first_ts[a].to_pydatetime(),
-                         "data_source": source} for a in sorted(new_acc)]
+            first_ts = (
+                pd.concat(
+                    [clean[["src_account", "timestamp"]].set_axis(["a", "ts"], axis=1), clean[["dst_account", "timestamp"]].set_axis(["a", "ts"], axis=1)]
+                )
+                .dropna()
+                .groupby("a")["ts"]
+                .min()
+            )
+            acc_rows = [
+                {"account_id": a, "customer_id": None, "account_type": "personal", "opened_at": first_ts[a].to_pydatetime(), "data_source": source}
+                for a in sorted(new_acc)
+            ]
             known_dev = set(t.devices["device_id"])
             dev_rows = [{"device_id": d, "device_type": "unknown", "os": "unknown"} for d in sorted(set(clean["device_id"].dropna()) - known_dev)]
-            ip_lookup = dict(zip(t.ips["ip_address"], t.ips["ip_id"]))
+            ip_lookup = dict(zip(t.ips["ip_address"], t.ips["ip_id"], strict=False))
             ip_rows = []
             for addr in sorted(set(clean["ip_address"].dropna()) - set(ip_lookup)):
                 iid = f"IPL-{uuid.uuid4().hex[:10].upper()}"
@@ -166,8 +196,9 @@ class Engine:
                 ip_rows.append({"ip_id": iid, "ip_address": addr, "ip_type": "unknown"})
             clean["ip_id"] = clean["ip_address"].map(ip_lookup)
             known_mer = set(t.merchants["merchant_id"])
-            mer_rows = [{"merchant_id": m, "name": m, "category": "unknown", "is_high_risk": False}
-                        for m in sorted(set(clean["merchant_id"].dropna()) - known_mer)]
+            mer_rows = [
+                {"merchant_id": m, "name": m, "category": "unknown", "is_high_risk": False} for m in sorted(set(clean["merchant_id"].dropna()) - known_mer)
+            ]
             for model, rows in ((Account, acc_rows), (Device, dev_rows), (IPAddress, ip_rows), (Merchant, mer_rows)):
                 if rows:
                     db.execute(insert(model), rows)
@@ -179,7 +210,10 @@ class Engine:
 
             # update in-memory tables
             if acc_rows:
-                t.accounts = pd.concat([t.accounts, pd.DataFrame(acc_rows)[["account_id", "customer_id", "account_type", "opened_at"]].assign(is_fraud=0, ring_id=None)], ignore_index=True)
+                t.accounts = pd.concat(
+                    [t.accounts, pd.DataFrame(acc_rows)[["account_id", "customer_id", "account_type", "opened_at"]].assign(is_fraud=0, ring_id=None)],
+                    ignore_index=True,
+                )
                 t.accounts["opened_at"] = pd.to_datetime(t.accounts["opened_at"])
             if dev_rows:
                 t.devices = pd.concat([t.devices, pd.DataFrame(dev_rows)[["device_id", "device_type"]]], ignore_index=True)
@@ -198,14 +232,25 @@ class Engine:
             tx_rows = []
             for r in new_tx.itertuples(index=False):
                 sc = tx_scores.loc[r.transaction_id]
-                tx_rows.append({"transaction_id": r.transaction_id, "timestamp": r.timestamp.to_pydatetime(), "tx_type": r.tx_type,
-                                "src_account": r.src_account if isinstance(r.src_account, str) else None,
-                                "dst_account": r.dst_account if isinstance(r.dst_account, str) else None,
-                                "merchant_id": r.merchant_id if isinstance(r.merchant_id, str) else None,
-                                "amount": float(r.amount), "currency": "USD", "channel": r.channel or "online",
-                                "device_id": r.device_id if isinstance(r.device_id, str) else None,
-                                "ip_id": r.ip_id if isinstance(r.ip_id, str) else None, "data_source": source,
-                                "risk_score": float(sc["risk_score"]), "reason_mask": int(sc["reason_mask"]), "scored_at": now})
+                tx_rows.append(
+                    {
+                        "transaction_id": r.transaction_id,
+                        "timestamp": r.timestamp.to_pydatetime(),
+                        "tx_type": r.tx_type,
+                        "src_account": r.src_account if isinstance(r.src_account, str) else None,
+                        "dst_account": r.dst_account if isinstance(r.dst_account, str) else None,
+                        "merchant_id": r.merchant_id if isinstance(r.merchant_id, str) else None,
+                        "amount": float(r.amount),
+                        "currency": "USD",
+                        "channel": r.channel or "online",
+                        "device_id": r.device_id if isinstance(r.device_id, str) else None,
+                        "ip_id": r.ip_id if isinstance(r.ip_id, str) else None,
+                        "data_source": source,
+                        "risk_score": float(sc["risk_score"]),
+                        "reason_mask": int(sc["reason_mask"]),
+                        "scored_at": now,
+                    }
+                )
             db.execute(insert(Transaction), tx_rows)
             self.persist_account_scores(db)
 
@@ -215,39 +260,62 @@ class Engine:
             for row in tx_rows:
                 if row["risk_score"] >= thr:
                     acct = row["src_account"] or row["dst_account"]
-                    alerts.append(Alert(alert_type="transaction", severity=self.tier(row["risk_score"]) if row["risk_score"] >= self.settings["high_threshold"] else "medium",
-                                        title=f"High-risk {row['tx_type']} {row['transaction_id']}",
-                                        description=f"{row['tx_type'].title()} of {row['amount']:,.2f} USD scored {row['risk_score']:.0%}.",
-                                        risk_score=row["risk_score"], transaction_id=row["transaction_id"], account_id=acct, source="live"))
+                    alerts.append(
+                        Alert(
+                            alert_type="transaction",
+                            severity=self.tier(row["risk_score"]) if row["risk_score"] >= self.settings["high_threshold"] else "medium",
+                            title=f"High-risk {row['tx_type']} {row['transaction_id']}",
+                            description=f"{row['tx_type'].title()} of {row['amount']:,.2f} USD scored {row['risk_score']:.0%}.",
+                            risk_score=row["risk_score"],
+                            transaction_id=row["transaction_id"],
+                            account_id=acct,
+                            source="live",
+                        )
+                    )
             high = self.settings["high_threshold"]
             touched = set(new_tx["src_account"].dropna()) | set(new_tx["dst_account"].dropna())
             for a in touched:
                 if risk.get(a, 0) >= high and before.get(a, 0) < high:
-                    alerts.append(Alert(alert_type="account", severity=self.tier(float(risk[a])), title=f"Account {a} escalated to {self.tier(float(risk[a]))} risk",
-                                        description=f"Risk rose from {before.get(a, 0):.0%} to {risk[a]:.0%} after new activity.",
-                                        risk_score=float(risk[a]), account_id=a, source="live"))
+                    alerts.append(
+                        Alert(
+                            alert_type="account",
+                            severity=self.tier(float(risk[a])),
+                            title=f"Account {a} escalated to {self.tier(float(risk[a]))} risk",
+                            description=f"Risk rose from {before.get(a, 0):.0%} to {risk[a]:.0%} after new activity.",
+                            risk_score=float(risk[a]),
+                            account_id=a,
+                            source="live",
+                        )
+                    )
             db.add_all(alerts)
             db.flush()
-            self.last_batch = {"at": now.isoformat(), "inserted": len(tx_rows), "alerts": len(alerts),
-                               "seconds": round((utcnow() - start).total_seconds(), 2)}
+            self.last_batch = {"at": now.isoformat(), "inserted": len(tx_rows), "alerts": len(alerts), "seconds": round((utcnow() - start).total_seconds(), 2)}
             return {
                 "inserted": len(tx_rows),
                 "skipped_existing": skipped,
                 "new_accounts": len(acc_rows),
                 "processing_seconds": self.last_batch["seconds"],
                 "alerts": [{"id": a.id, "title": a.title, "severity": a.severity, "risk_score": round(a.risk_score, 4)} for a in alerts],
-                "transactions": [{"transaction_id": r["transaction_id"], "risk_score": round(r["risk_score"], 4),
-                                  "risk_tier": self.tier(r["risk_score"]), "reason_mask": r["reason_mask"]} for r in tx_rows[:200]],
+                "transactions": [
+                    {
+                        "transaction_id": r["transaction_id"],
+                        "risk_score": round(r["risk_score"], 4),
+                        "risk_tier": self.tier(r["risk_score"]),
+                        "reason_mask": r["reason_mask"],
+                    }
+                    for r in tx_rows[:200]
+                ],
             }
 
     # ------------------------------------------------------------------ rings
     def run_ring_detection(self, db: Session) -> dict:
         with self.lock:
-            cfg = RingConfig(candidate_threshold=self.settings["ring_candidate_threshold"],
-                             ring_score_threshold=self.settings["ring_score_threshold"])
+            cfg = RingConfig(candidate_threshold=self.settings["ring_candidate_threshold"], ring_score_threshold=self.settings["ring_score_threshold"])
             groups = detect_rings(self.tables, self.risk, cfg)
-            previous = {r.ring_id: (r.review_status, set(m.account_id for m in db.scalars(select(RingMember).where(RingMember.ring_id == r.ring_id))))
-                        for r in db.scalars(select(FraudRing))}
+            previous = {
+                r.ring_id: (r.review_status, set(m.account_id for m in db.scalars(select(RingMember).where(RingMember.ring_id == r.ring_id))))
+                for r in db.scalars(select(FraudRing))
+            }
             db.execute(RingMember.__table__.delete())
             db.execute(FraudRing.__table__.delete())
             write_rings(db, groups, self.risk, previous)
@@ -285,8 +353,9 @@ class Engine:
                 "graph_evidence": evidence,
                 "ring": ring,
                 "narrative": xai.narrative(account_id, score, tier, label, contrib["features"], evidence, ring, attention),
-                "features": [{"feature": f, "description": FEATURE_DESCRIPTIONS.get(f, f), "value": round(float(v), 4)}
-                             for f, v in res.features.loc[account_id].items()],
+                "features": [
+                    {"feature": f, "description": FEATURE_DESCRIPTIONS.get(f, f), "value": round(float(v), 4)} for f, v in res.features.loc[account_id].items()
+                ],
             }
 
 
@@ -299,18 +368,29 @@ def write_rings(db: Session, groups: list[dict], risk: pd.Series, previous: dict
             if pm and len(members & pm) / len(members | pm) >= 0.5:
                 status = rs
                 break
-        db.add(FraudRing(
-            ring_id=g["ring_id"], status=g["status"], severity=g["severity"], score=g["score"], size=g["size"],
-            suspicious_transactions=g["suspicious_transactions"], suspicious_value=g["suspicious_value"],
-            mean_member_risk=g["mean_member_risk"], typologies=list(g["typologies"]),
-            evidence={k: v for k, v in g.items() if k not in {"members"}},
-            first_seen=pd.Timestamp(g["first_seen"]).to_pydatetime() if g["first_seen"] else None,
-            last_seen=pd.Timestamp(g["last_seen"]).to_pydatetime() if g["last_seen"] else None,
-            review_status=status))
+        db.add(
+            FraudRing(
+                ring_id=g["ring_id"],
+                status=g["status"],
+                severity=g["severity"],
+                score=g["score"],
+                size=g["size"],
+                suspicious_transactions=g["suspicious_transactions"],
+                suspicious_value=g["suspicious_value"],
+                mean_member_risk=g["mean_member_risk"],
+                typologies=list(g["typologies"]),
+                evidence={k: v for k, v in g.items() if k not in {"members"}},
+                first_seen=pd.Timestamp(g["first_seen"]).to_pydatetime() if g["first_seen"] else None,
+                last_seen=pd.Timestamp(g["last_seen"]).to_pydatetime() if g["last_seen"] else None,
+                review_status=status,
+            )
+        )
     db.flush()
     if groups:
-        db.execute(insert(RingMember), [{"ring_id": g["ring_id"], "account_id": a, "risk_score": round(float(risk.get(a, 0.0)), 4)}
-                                        for g in groups for a in g["members"]])
+        db.execute(
+            insert(RingMember),
+            [{"ring_id": g["ring_id"], "account_id": a, "risk_score": round(float(risk.get(a, 0.0)), 4)} for g in groups for a in g["members"]],
+        )
 
 
 engine = Engine()

@@ -12,10 +12,26 @@ import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
 LOG_FEATURES = {
-    "account_age_days", "n_transfers_out", "n_transfers_in", "n_payments", "n_deposits", "n_withdrawals",
-    "n_out_counterparties", "n_in_counterparties", "small_cash_deposits", "n_devices", "n_ips",
-    "tx_per_active_day", "max_accounts_per_device", "max_accounts_per_ip", "device_shared_neighbours",
-    "ip_shared_neighbours", "transfer_pagerank", "transfer_degree", "reciprocal_counterparties", "passthrough_ratio",
+    "account_age_days",
+    "n_transfers_out",
+    "n_transfers_in",
+    "n_payments",
+    "n_deposits",
+    "n_withdrawals",
+    "n_out_counterparties",
+    "n_in_counterparties",
+    "small_cash_deposits",
+    "n_devices",
+    "n_ips",
+    "tx_per_active_day",
+    "max_accounts_per_device",
+    "max_accounts_per_ip",
+    "device_shared_neighbours",
+    "ip_shared_neighbours",
+    "transfer_pagerank",
+    "transfer_degree",
+    "reciprocal_counterparties",
+    "passthrough_ratio",
 }
 
 
@@ -31,7 +47,7 @@ class FeaturePreprocessor:
                 x[c] = np.log1p(x[c].clip(lower=0))
         return x.to_numpy()
 
-    def fit(self, df: pd.DataFrame) -> "FeaturePreprocessor":
+    def fit(self, df: pd.DataFrame) -> FeaturePreprocessor:
         self.scaler.fit(self._transform_raw(df))
         return self
 

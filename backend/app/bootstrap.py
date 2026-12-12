@@ -17,17 +17,17 @@ from sqlalchemy import func, insert, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.db import Base, engine as db_engine
+from app.db import Base
+from app.db import engine as db_engine
 from app.engine import load_tables, write_rings
-from app.models import (Account, Alert, AppSetting, Customer, Device, IPAddress, Merchant, ModelRun, Transaction, User,
-                        utcnow)
+from app.models import Account, Alert, AppSetting, Customer, Device, IPAddress, Merchant, ModelRun, Transaction, User, utcnow
 from app.security import hash_password
 from fraudnet.config import DEFAULT_CONFIG
 from fraudnet.data.synthetic import generate
 from fraudnet.features import Tables
 from fraudnet.pipeline import ring_evaluation
 from fraudnet.rings.detector import detect_rings
-from fraudnet.scoring import Predictor, risk_tier, score_transactions
+from fraudnet.scoring import Predictor, artifacts_complete, risk_tier, score_transactions
 from fraudnet.training.train import first_activity, train_all
 
 log = logging.getLogger("fraudnet.bootstrap")
@@ -35,7 +35,7 @@ log = logging.getLogger("fraudnet.bootstrap")
 
 def _chunks(rows: list[dict], n: int = 5000):
     for i in range(0, len(rows), n):
-        yield rows[i:i + n]
+        yield rows[i : i + n]
 
 
 def _records(df: pd.DataFrame) -> list[dict]:
@@ -51,9 +51,11 @@ def _records(df: pd.DataFrame) -> list[dict]:
 def ensure_users(db: Session) -> list[str]:
     s = get_settings()
     created = []
-    for email, pw, role, name in ((s.admin_email, s.admin_password, "admin", "Admin User"),
-                                  (s.analyst_email, s.analyst_password, "analyst", "Fraud Analyst"),
-                                  (s.viewer_email, s.viewer_password, "viewer", "Read-only Viewer")):
+    for email, pw, role, name in (
+        (s.admin_email, s.admin_password, "admin", "Admin User"),
+        (s.analyst_email, s.analyst_password, "analyst", "Fraud Analyst"),
+        (s.viewer_email, s.viewer_password, "viewer", "Read-only Viewer"),
+    ):
         if not pw:
             log.warning("No password set for %s (env var missing) - user not created", email)
             continue
@@ -83,7 +85,7 @@ def bootstrap(db: Session, retrain: bool = False, force: bool = False) -> dict:
     ds = generate(cfg.synthetic)
     t = Tables(ds.accounts, ds.customers, ds.devices, ds.ips, ds.merchants, ds.transactions)
 
-    if retrain or not (s.artifact_dir / "metrics.json").exists():
+    if retrain or not artifacts_complete(s.artifact_dir):
         log.info("training models -> %s", s.artifact_dir)
         train_all(t, cfg, s.artifact_dir, ds.summary())
     pred = Predictor(s.artifact_dir)
@@ -129,9 +131,19 @@ def bootstrap(db: Session, retrain: bool = False, force: bool = False) -> dict:
     metrics["ring_detection"] = ring_evaluation(t, groups, cfg)
     (s.artifact_dir / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str))
     db.add(ModelRun(run_id=metrics["run_id"], production_model=prod, metrics={k: v for k, v in metrics.items() if k != "config"}))
-    db.add(AppSetting(key="risk", value={"production_model": prod, "high_threshold": round(high, 4), "critical_threshold": 0.85,
-                                         "alert_threshold": 0.6, "ring_candidate_threshold": cfg.rings.candidate_threshold,
-                                         "ring_score_threshold": cfg.rings.ring_score_threshold}))
+    db.add(
+        AppSetting(
+            key="risk",
+            value={
+                "production_model": prod,
+                "high_threshold": round(high, 4),
+                "critical_threshold": 0.85,
+                "alert_threshold": 0.6,
+                "ring_candidate_threshold": cfg.rings.candidate_threshold,
+                "ring_score_threshold": cfg.rings.ring_score_threshold,
+            },
+        )
+    )
 
     # initial alert queue: recent high-risk transactions, critical accounts, detected rings
     end = t.transactions["timestamp"].max()
@@ -139,25 +151,53 @@ def bootstrap(db: Session, retrain: bool = False, force: bool = False) -> dict:
     alerts = []
     for r in recent.itertuples(index=False):
         a = r.src_account if isinstance(r.src_account, str) else r.dst_account
-        alerts.append({"created_at": r.timestamp.to_pydatetime(), "updated_at": r.timestamp.to_pydatetime(), "alert_type": "transaction",
-                       "severity": risk_tier(r.risk_score, high) if r.risk_score >= high else "medium",
-                       "title": f"High-risk {r.tx_type} {r.transaction_id}",
-                       "description": f"{r.tx_type.title()} of {r.amount:,.2f} USD scored {r.risk_score:.0%}.",
-                       "risk_score": float(r.risk_score), "transaction_id": r.transaction_id, "account_id": a, "status": "new", "source": "batch"})
+        alerts.append(
+            {
+                "created_at": r.timestamp.to_pydatetime(),
+                "updated_at": r.timestamp.to_pydatetime(),
+                "alert_type": "transaction",
+                "severity": risk_tier(r.risk_score, high) if r.risk_score >= high else "medium",
+                "title": f"High-risk {r.tx_type} {r.transaction_id}",
+                "description": f"{r.tx_type.title()} of {r.amount:,.2f} USD scored {r.risk_score:.0%}.",
+                "risk_score": float(r.risk_score),
+                "transaction_id": r.transaction_id,
+                "account_id": a,
+                "status": "new",
+                "source": "batch",
+            }
+        )
     for g in groups:
         if g["status"] == "ring":
             ts = pd.Timestamp(g["last_seen"]).to_pydatetime() if g["last_seen"] else utcnow()
-            alerts.append({"created_at": ts, "updated_at": ts, "alert_type": "ring", "severity": g["severity"],
-                           "title": f"{g['ring_id']}: {g['size']}-account fraud ring detected",
-                           "description": "; ".join(v["summary"] for v in g["typologies"].values())[:900],
-                           "risk_score": g["score"] / 100, "ring_id": g["ring_id"], "account_id": g["members"][0], "status": "new", "source": "batch"})
+            alerts.append(
+                {
+                    "created_at": ts,
+                    "updated_at": ts,
+                    "alert_type": "ring",
+                    "severity": g["severity"],
+                    "title": f"{g['ring_id']}: {g['size']}-account fraud ring detected",
+                    "description": "; ".join(v["summary"] for v in g["typologies"].values())[:900],
+                    "risk_score": g["score"] / 100,
+                    "ring_id": g["ring_id"],
+                    "account_id": g["members"][0],
+                    "status": "new",
+                    "source": "batch",
+                }
+            )
     if alerts:
         db.execute(insert(Alert), alerts)
     db.commit()
     users = ensure_users(db)
-    summary = {"accounts": len(acc), "transactions": len(tx), "rings": sum(g["status"] == "ring" for g in groups),
-               "watchlist": sum(g["status"] != "ring" for g in groups), "alerts": len(alerts), "users_created": users,
-               "production_model": prod, "seconds": round(time.time() - t0, 1)}
+    summary = {
+        "accounts": len(acc),
+        "transactions": len(tx),
+        "rings": sum(g["status"] == "ring" for g in groups),
+        "watchlist": sum(g["status"] != "ring" for g in groups),
+        "alerts": len(alerts),
+        "users_created": users,
+        "production_model": prod,
+        "seconds": round(time.time() - t0, 1),
+    }
     log.info("bootstrap complete: %s", summary)
     return summary
 

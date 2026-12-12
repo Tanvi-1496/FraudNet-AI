@@ -154,13 +154,18 @@ def entity_subgraph(
     edges: list[dict] = []
     acct = t.accounts.set_index("account_id")
     for a in accs:
-        nodes[a] = {"id": a, "type": "account", "label": a, "risk": round(float(risk.get(a, 0.0)), 4),
-                    "seed": a in account_ids, "account_type": str(acct["account_type"].get(a, "personal"))}
+        nodes[a] = {
+            "id": a,
+            "type": "account",
+            "label": a,
+            "risk": round(float(risk.get(a, 0.0)), 4),
+            "seed": a in account_ids,
+            "account_type": str(acct["account_type"].get(a, "personal")),
+        }
 
     tr = tx[(tx["tx_type"] == "transfer") & tx["src_account"].isin(acc_set) & tx["dst_account"].isin(acc_set)]
     for (s, d), g in tr.groupby(["src_account", "dst_account"]):
-        edges.append({"id": f"t:{s}>{d}", "source": s, "target": d, "type": "transfers_to", "count": int(len(g)),
-                      "amount": round(float(g["amount"].sum()), 2)})
+        edges.append({"id": f"t:{s}>{d}", "source": s, "target": d, "type": "transfers_to", "count": int(len(g)), "amount": round(float(g["amount"].sum()), 2)})
     if include_entities:
         dev, ip = account_entity_links(tx[tx["src_account"].isin(acc_set) | tx["dst_account"].isin(acc_set)])
         all_dev, all_ip = account_entity_links(tx)
@@ -174,8 +179,14 @@ def entity_subgraph(
             keep = shared[(shared >= 2) & (degs.reindex(shared.index) <= max_entity_degree)].index
             for e in keep:
                 label = e if etype == "device" or ip_addr is None else str(ip_addr.get(e, e))
-                nodes[e] = {"id": e, "type": etype, "label": label, "risk": 0.0, "accounts": int(degs.get(e, 0)),
-                            "ip_type": str(ip_type.get(e, "")) if etype == "ip" else None}
+                nodes[e] = {
+                    "id": e,
+                    "type": etype,
+                    "label": label,
+                    "risk": 0.0,
+                    "accounts": int(degs.get(e, 0)),
+                    "ip_type": str(ip_type.get(e, "")) if etype == "ip" else None,
+                }
                 for a in links.loc[links[key] == e, "account_id"].unique():
                     edges.append({"id": f"{etype}:{a}:{e}", "source": a, "target": e, "type": f"uses_{etype}", "count": 1, "amount": 0.0})
 

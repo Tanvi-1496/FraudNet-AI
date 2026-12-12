@@ -18,20 +18,37 @@ router = APIRouter(prefix="/api/rings", tags=["rings"])
 
 def ring_out(r: FraudRing) -> dict:
     ev = r.evidence or {}
-    return {"ring_id": r.ring_id, "status": r.status, "severity": r.severity, "score": r.score, "size": r.size,
-            "suspicious_transactions": r.suspicious_transactions, "suspicious_value": r.suspicious_value,
-            "mean_member_risk": r.mean_member_risk, "typologies": r.typologies,
-            "typology_labels": [TYPOLOGY_LABELS.get(t, t) for t in r.typologies],
-            "first_seen": iso(r.first_seen), "last_seen": iso(r.last_seen), "detected_at": iso(r.detected_at),
-            "review_status": r.review_status, "internal_transfers": ev.get("internal_transfers"),
-            "pattern_strength": ev.get("pattern_strength"), "internal_density": ev.get("internal_density")}
+    return {
+        "ring_id": r.ring_id,
+        "status": r.status,
+        "severity": r.severity,
+        "score": r.score,
+        "size": r.size,
+        "suspicious_transactions": r.suspicious_transactions,
+        "suspicious_value": r.suspicious_value,
+        "mean_member_risk": r.mean_member_risk,
+        "typologies": r.typologies,
+        "typology_labels": [TYPOLOGY_LABELS.get(t, t) for t in r.typologies],
+        "first_seen": iso(r.first_seen),
+        "last_seen": iso(r.last_seen),
+        "detected_at": iso(r.detected_at),
+        "review_status": r.review_status,
+        "internal_transfers": ev.get("internal_transfers"),
+        "pattern_strength": ev.get("pattern_strength"),
+        "internal_density": ev.get("internal_density"),
+    }
 
 
 @router.get("")
-def list_rings(status: str | None = Query("ring", pattern="^(ring|watchlist|all)$"), severity: str | None = Query(None, pattern="^(low|medium|high|critical)$"),
-               review_status: str | None = Query(None, pattern="^(open|investigating|confirmed|dismissed)$"),
-               typology: str | None = None, sort: str = Query("score", pattern="^(score|size|suspicious_value|last_seen)$"),
-               _: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_rings(
+    status: str | None = Query("ring", pattern="^(ring|watchlist|all)$"),
+    severity: str | None = Query(None, pattern="^(low|medium|high|critical)$"),
+    review_status: str | None = Query(None, pattern="^(open|investigating|confirmed|dismissed)$"),
+    typology: str | None = None,
+    sort: str = Query("score", pattern="^(score|size|suspicious_value|last_seen)$"),
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     stmt = select(FraudRing)
     if status and status != "all":
         stmt = stmt.where(FraudRing.status == status)
@@ -42,9 +59,12 @@ def list_rings(status: str | None = Query("ring", pattern="^(ring|watchlist|all)
     rows = db.scalars(stmt.order_by(getattr(FraudRing, sort).desc())).all()
     if typology:
         rows = [r for r in rows if typology in r.typologies]
-    return {"items": [ring_out(r) for r in rows], "total": len(rows),
-            "typologies": [{"code": k, "label": v, "weight": TYPOLOGY_WEIGHTS[k]} for k, v in TYPOLOGY_LABELS.items()],
-            "limitations": LIMITATIONS}
+    return {
+        "items": [ring_out(r) for r in rows],
+        "total": len(rows),
+        "typologies": [{"code": k, "label": v, "weight": TYPOLOGY_WEIGHTS[k]} for k, v in TYPOLOGY_LABELS.items()],
+        "limitations": LIMITATIONS,
+    }
 
 
 @router.get("/links")
@@ -52,8 +72,7 @@ def links(_: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Ring-to-ring relationships (shared infrastructure or money moving between rings)."""
     eng = require_engine()
     rings = db.scalars(select(FraudRing).where(FraudRing.status == "ring")).all()
-    groups = [{"ring_id": r.ring_id, "members": db.scalars(select(RingMember.account_id).where(RingMember.ring_id == r.ring_id)).all()}
-              for r in rings]
+    groups = [{"ring_id": r.ring_id, "members": db.scalars(select(RingMember.account_id).where(RingMember.ring_id == r.ring_id)).all()} for r in rings]
     with eng.lock:
         found = ring_links(eng.tables, groups, eng.predictor.max_entity_degree)
     return {"rings": [{"ring_id": r.ring_id, "score": r.score, "size": r.size, "severity": r.severity} for r in rings], "links": found}
@@ -64,10 +83,22 @@ def export(request: Request, user: User = Depends(require_role("analyst")), db: 
     rows = []
     for r in db.scalars(select(FraudRing).order_by(FraudRing.score.desc())):
         members = db.scalars(select(RingMember.account_id).where(RingMember.ring_id == r.ring_id)).all()
-        rows.append({"ring_id": r.ring_id, "status": r.status, "severity": r.severity, "score": r.score, "size": r.size,
-                     "suspicious_transactions": r.suspicious_transactions, "suspicious_value": r.suspicious_value,
-                     "typologies": "; ".join(TYPOLOGY_LABELS.get(t, t) for t in r.typologies), "members": " ".join(members),
-                     "first_seen": iso(r.first_seen), "last_seen": iso(r.last_seen), "review_status": r.review_status})
+        rows.append(
+            {
+                "ring_id": r.ring_id,
+                "status": r.status,
+                "severity": r.severity,
+                "score": r.score,
+                "size": r.size,
+                "suspicious_transactions": r.suspicious_transactions,
+                "suspicious_value": r.suspicious_value,
+                "typologies": "; ".join(TYPOLOGY_LABELS.get(t, t) for t in r.typologies),
+                "members": " ".join(members),
+                "first_seen": iso(r.first_seen),
+                "last_seen": iso(r.last_seen),
+                "review_status": r.review_status,
+            }
+        )
     audit(db, request, user, "export_rings", rows=len(rows))
     db.commit()
     return csv_response(rows, "fraudnet_rings.csv")
@@ -97,10 +128,16 @@ def ring_detail(ring_id: str, _: User = Depends(get_current_user), db: Session =
     ev = {k: v for k, v in (r.evidence or {}).items() if k not in ("suspicious_transaction_ids",)}
     return {
         **ring_out(r),
-        "members": [{"account_id": m.account_id, "risk_score": round(accs[m.account_id].risk_score, 4) if m.account_id in accs else m.risk_score,
-                     "risk_tier": accs[m.account_id].risk_tier if m.account_id in accs else None,
-                     "account_type": accs[m.account_id].account_type if m.account_id in accs else None,
-                     "opened_at": iso(accs[m.account_id].opened_at) if m.account_id in accs else None} for m in members],
+        "members": [
+            {
+                "account_id": m.account_id,
+                "risk_score": round(accs[m.account_id].risk_score, 4) if m.account_id in accs else m.risk_score,
+                "risk_tier": accs[m.account_id].risk_tier if m.account_id in accs else None,
+                "account_type": accs[m.account_id].account_type if m.account_id in accs else None,
+                "opened_at": iso(accs[m.account_id].opened_at) if m.account_id in accs else None,
+            }
+            for m in members
+        ],
         "evidence": ev,
         "transactions": [tx_out(t, eng.tier) for t in txs],
         "network": net,

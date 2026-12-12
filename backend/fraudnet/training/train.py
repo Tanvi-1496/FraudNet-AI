@@ -49,16 +49,31 @@ from fraudnet.training.evaluate import best_f1_threshold, evaluate
 log = logging.getLogger("fraudnet.train")
 
 MODEL_INFO = {
-    "logistic_regression": {"label": "Logistic Regression", "family": "Tabular baseline", "features": "behavioural",
-                            "imbalance": "SMOTE oversampling (training fold only)"},
-    "random_forest": {"label": "Random Forest", "family": "Tabular baseline", "features": "behavioural",
-                      "imbalance": "class_weight=balanced_subsample"},
-    "random_forest_graph": {"label": "Random Forest + Graph Features", "family": "Engineered graph features",
-                            "features": "behavioural + 8 graph features", "imbalance": "class_weight=balanced_subsample"},
-    "graphsage": {"label": "GraphSAGE", "family": "Graph neural network", "features": "behavioural + learned neighbourhood",
-                  "imbalance": "focal loss (gamma=2, class-balanced alpha)"},
-    "gat": {"label": "Graph Attention Network", "family": "Graph neural network", "features": "behavioural + attention-weighted neighbourhood",
-            "imbalance": "focal loss (gamma=2, class-balanced alpha)"},
+    "logistic_regression": {
+        "label": "Logistic Regression",
+        "family": "Tabular baseline",
+        "features": "behavioural",
+        "imbalance": "SMOTE oversampling (training fold only)",
+    },
+    "random_forest": {"label": "Random Forest", "family": "Tabular baseline", "features": "behavioural", "imbalance": "class_weight=balanced_subsample"},
+    "random_forest_graph": {
+        "label": "Random Forest + Graph Features",
+        "family": "Engineered graph features",
+        "features": "behavioural + 8 graph features",
+        "imbalance": "class_weight=balanced_subsample",
+    },
+    "graphsage": {
+        "label": "GraphSAGE",
+        "family": "Graph neural network",
+        "features": "behavioural + learned neighbourhood",
+        "imbalance": "focal loss (gamma=2, class-balanced alpha)",
+    },
+    "gat": {
+        "label": "Graph Attention Network",
+        "family": "Graph neural network",
+        "features": "behavioural + attention-weighted neighbourhood",
+        "imbalance": "focal loss (gamma=2, class-balanced alpha)",
+    },
 }
 TABULAR_COLUMNS = {
     "logistic_regression": BEHAVIOUR_FEATURES,
@@ -77,8 +92,12 @@ class Split:
 
 
 def first_activity(tx: pd.DataFrame) -> pd.Series:
-    s = pd.concat([tx[["src_account", "timestamp"]].set_axis(["account_id", "timestamp"], axis=1),
-                   tx[["dst_account", "timestamp"]].set_axis(["account_id", "timestamp"], axis=1)]).dropna()
+    s = pd.concat(
+        [
+            tx[["src_account", "timestamp"]].set_axis(["account_id", "timestamp"], axis=1),
+            tx[["dst_account", "timestamp"]].set_axis(["account_id", "timestamp"], axis=1),
+        ]
+    ).dropna()
     return s.groupby("account_id")["timestamp"].min()
 
 
@@ -120,11 +139,15 @@ def _fit_tabular(name: str, splits: dict[str, Split], seed: int):
     xtr, xva = pre.transform(tr.features.loc[tr.eval_ids]), pre.transform(va.features.loc[va.eval_ids])
     if name == "logistic_regression":
         grid = [{"C": c} for c in (0.05, 0.3, 1.0)]
-        make = lambda hp: ImbPipeline([("smote", SMOTE(random_state=seed)), ("clf", LogisticRegression(C=hp["C"], max_iter=3000))])
+
+        def make(hp):
+            return ImbPipeline([("smote", SMOTE(random_state=seed)), ("clf", LogisticRegression(C=hp["C"], max_iter=3000))])
     else:
         grid = [{"max_depth": d, "min_samples_leaf": l} for d in (None, 12) for l in (1, 4)]
-        make = lambda hp: RandomForestClassifier(n_estimators=400, class_weight="balanced_subsample", n_jobs=-1,
-                                                 random_state=seed, **hp)
+
+        def make(hp):
+            return RandomForestClassifier(n_estimators=400, class_weight="balanced_subsample", n_jobs=-1, random_state=seed, **hp)
+
     best = None
     for hp in grid:
         m = make(hp).fit(xtr, tr.y)
@@ -173,8 +196,17 @@ def _train_gnn(kind: str, snaps: dict[str, GraphSnapshot], splits: dict[str, Spl
     tr_snap, va_snap = snaps["train"], snaps["val"]
     in_dims = {nt: tr_snap.data[nt].x.shape[1] for nt in tr_snap.data.node_types}
     edge_types = list(tr_snap.data.edge_types)
-    hp = {"hidden": g.hidden_dim, "num_layers": g.num_layers, "dropout": g.dropout, "heads": g.gat_heads,
-          "lr": g.lr, "weight_decay": g.weight_decay, "focal_gamma": g.focal_gamma, "max_epochs": g.epochs, "patience": g.patience}
+    hp = {
+        "hidden": g.hidden_dim,
+        "num_layers": g.num_layers,
+        "dropout": g.dropout,
+        "heads": g.gat_heads,
+        "lr": g.lr,
+        "weight_decay": g.weight_decay,
+        "focal_gamma": g.focal_gamma,
+        "max_epochs": g.epochs,
+        "patience": g.patience,
+    }
     model = HeteroGNN(in_dims, edge_types, hidden=g.hidden_dim, num_layers=g.num_layers, conv=kind, heads=g.gat_heads, dropout=g.dropout)
     opt = torch.optim.Adam(model.parameters(), lr=g.lr, weight_decay=g.weight_decay)
     tr = splits["train"]
@@ -236,8 +268,13 @@ def train_all(t: Tables, cfg: ExperimentConfig, out_dir: Path, data_summary: dic
         bundle = _fit_tabular(name, splits, cfg.seed)
         vs = tabular_scores(bundle, splits["val"].features.loc[splits["val"].eval_ids])
         ts = tabular_scores(bundle, splits["test"].features.loc[splits["test"].eval_ids])
-        record(name, vs, ts, {"hyperparameters": bundle["hyperparameters"], "search_space": bundle["grid"],
-                              "feature_importance": tabular_importance(name, bundle)[:15]}, time.time() - s)
+        record(
+            name,
+            vs,
+            ts,
+            {"hyperparameters": bundle["hyperparameters"], "search_space": bundle["grid"], "feature_importance": tabular_importance(name, bundle)[:15]},
+            time.time() - s,
+        )
         bundle["threshold"] = results[name]["threshold"]
         joblib.dump(bundle, out_dir / f"{name}.joblib")
 
@@ -250,9 +287,17 @@ def train_all(t: Tables, cfg: ExperimentConfig, out_dir: Path, data_summary: dic
         vs = gnn_scores(model, snaps["val"])[snaps["val"].account_pos(splits["val"].eval_ids)]
         ts = gnn_scores(model, snaps["test"])[snaps["test"].account_pos(splits["test"].eval_ids)]
         record(name, vs, ts, {"hyperparameters": meta["hyperparameters"], "training_history": meta["history"]}, time.time() - s)
-        torch.save({"state_dict": model.state_dict(), "kind": kind, "in_dims": meta["in_dims"],
-                    "edge_types": meta["edge_types"], "hyperparameters": meta["hyperparameters"],
-                    "threshold": results[name]["threshold"]}, out_dir / f"{name}.pt")
+        torch.save(
+            {
+                "state_dict": model.state_dict(),
+                "kind": kind,
+                "in_dims": meta["in_dims"],
+                "edge_types": meta["edge_types"],
+                "hyperparameters": meta["hyperparameters"],
+                "threshold": results[name]["threshold"],
+            },
+            out_dir / f"{name}.pt",
+        )
 
     production = max(results, key=lambda n: results[n]["validation"]["pr_auc"] or 0)
     metrics = {
@@ -262,8 +307,15 @@ def train_all(t: Tables, cfg: ExperimentConfig, out_dir: Path, data_summary: dic
         "config": cfg.to_dict(),
         "data": data_summary or {},
         "data_is_synthetic": True,
-        "splits": {k: {"accounts": int(len(s.eval_ids)), "fraud": int(s.y.sum()), "fraud_rate": round(float(s.y.mean()), 4),
-                       "cutoff": None if s.cutoff is None else s.cutoff.isoformat()} for k, s in splits.items()},
+        "splits": {
+            k: {
+                "accounts": int(len(s.eval_ids)),
+                "fraud": int(s.y.sum()),
+                "fraud_rate": round(float(s.y.mean()), 4),
+                "cutoff": None if s.cutoff is None else s.cutoff.isoformat(),
+            }
+            for k, s in splits.items()
+        },
         "selection_rule": "Production model = highest validation PR-AUC; thresholds = max validation F1. Test set untouched by selection.",
         "production_model": production,
         "models": results,

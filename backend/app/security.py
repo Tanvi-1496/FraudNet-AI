@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import bcrypt
 import jwt
@@ -31,9 +31,8 @@ def verify_password(password: str, hashed: str) -> bool:
 
 def create_access_token(user: User) -> str:
     s = get_settings()
-    now = datetime.now(timezone.utc)
-    payload = {"sub": str(user.id), "email": user.email, "role": user.role, "iat": now,
-               "exp": now + timedelta(minutes=s.access_token_minutes)}
+    now = datetime.now(UTC)
+    payload = {"sub": str(user.id), "email": user.email, "role": user.role, "iat": now, "exp": now + timedelta(minutes=s.access_token_minutes)}
     return jwt.encode(payload, s.jwt_secret, algorithm=s.jwt_algorithm)
 
 
@@ -68,7 +67,16 @@ def require_role(minimum: str):
     return _dep
 
 
-def audit(db: Session, request: Request | None, user: User | None, action: str, entity_type: str | None = None,
-          entity_id: str | None = None, **details) -> None:
-    db.add(AuditLog(user_email=user.email if user else None, action=action, entity_type=entity_type,
-                    entity_id=entity_id, details=details, ip_address=request.client.host if request and request.client else None))
+def audit(
+    db: Session, request: Request | None, user: User | None, action: str, entity_type: str | None = None, entity_id: str | None = None, **details
+) -> None:
+    db.add(
+        AuditLog(
+            user_email=user.email if user else None,
+            action=action,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            details=details,
+            ip_address=request.client.host if request and request.client else None,
+        )
+    )

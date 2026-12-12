@@ -167,8 +167,9 @@ def behaviour_features(t: Tables, cutoff: pd.Timestamp | None) -> pd.DataFrame:
     if len(transfers) and len(out):
         ins = transfers[["dst_account", "timestamp"]].rename(columns={"dst_account": "account_id"}).sort_values("timestamp")
         outs = out[["src_account", "timestamp"]].rename(columns={"src_account": "account_id", "timestamp": "out_ts"}).sort_values("out_ts")
-        m = pd.merge_asof(ins, outs, left_on="timestamp", right_on="out_ts", by="account_id", direction="forward",
-                          tolerance=pd.Timedelta(hours=24), allow_exact_matches=False)
+        m = pd.merge_asof(
+            ins, outs, left_on="timestamp", right_on="out_ts", by="account_id", direction="forward", tolerance=pd.Timedelta(hours=24), allow_exact_matches=False
+        )
         f["fast_out_share"] = m.assign(fast=m["out_ts"].notna()).groupby("account_id")["fast"].mean()
     else:
         f["fast_out_share"] = 0.0

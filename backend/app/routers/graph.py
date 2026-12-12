@@ -32,8 +32,13 @@ def stats(_: User = Depends(get_current_user)):
 
 
 @router.get("/subgraph")
-def subgraph(accounts: str = Query(..., max_length=2000, description="Comma-separated account ids"), hops: int = Query(0, ge=0, le=2),
-             entities: bool = True, max_nodes: int = Query(120, ge=5, le=250), _: User = Depends(get_current_user)):
+def subgraph(
+    accounts: str = Query(..., max_length=2000, description="Comma-separated account ids"),
+    hops: int = Query(0, ge=0, le=2),
+    entities: bool = True,
+    max_nodes: int = Query(120, ge=5, le=250),
+    _: User = Depends(get_current_user),
+):
     eng = require_engine()
     ids = [a.strip() for a in accounts.split(",") if a.strip()][:60]
     unknown = [a for a in ids if a not in eng.risk.index]
@@ -43,8 +48,12 @@ def subgraph(accounts: str = Query(..., max_length=2000, description="Comma-sepa
 
 
 @router.get("/overview")
-def overview(mode: str = Query("rings", pattern="^(rings|top_risk)$"), limit: int = Query(40, ge=5, le=120),
-             _: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def overview(
+    mode: str = Query("rings", pattern="^(rings|top_risk)$"),
+    limit: int = Query(40, ge=5, le=120),
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     """Default network explorer view: members of the top rings, or the highest-risk accounts."""
     eng = require_engine()
     if mode == "rings":

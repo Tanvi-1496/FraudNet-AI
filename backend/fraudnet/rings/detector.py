@@ -95,8 +95,11 @@ def analyse_group(t: Tables, members: list[str], risk: pd.Series, cfg: RingConfi
                 types = t.ips.set_index("ip_id")["ip_type"]
                 for it in items:
                     it["ip_type"] = str(types.get(it["id"], ""))
-            hits[name] = {"count": len(items), "entities": items[:10],
-                          "summary": f"{len(items)} {'device' if name == 'shared_device' else 'IP address'}(es) used by 2+ members"}
+            hits[name] = {
+                "count": len(items),
+                "entities": items[:10],
+                "summary": f"{len(items)} {'device' if name == 'shared_device' else 'IP address'}(es) used by 2+ members",
+            }
 
     # circular flows on the internal directed transfer graph
     if len(internal):
@@ -110,22 +113,37 @@ def analyse_group(t: Tables, members: list[str], risk: pd.Series, cfg: RingConfi
                 break
         if cycles:
             cycles.sort(key=len, reverse=True)
-            hits["circular_flow"] = {"count": len(cycles), "cycles": cycles[:5],
-                                     "summary": f"{len(cycles)} transfer cycle(s), longest {len(cycles[0])} accounts"}
+            hits["circular_flow"] = {
+                "count": len(cycles),
+                "cycles": cycles[:5],
+                "summary": f"{len(cycles)} transfer cycle(s), longest {len(cycles[0])} accounts",
+            }
 
     # rapid pass-through: incoming transfer moved on (>=70% of amount) within 24h
-    outs = mtx[mtx["src_account"].isin(mset)][["src_account", "timestamp", "amount"]].rename(columns={"src_account": "account_id", "timestamp": "out_ts", "amount": "out_amt"}).sort_values("out_ts")
-    ins = transfers[transfers["dst_account"].isin(mset)][["dst_account", "timestamp", "amount"]].rename(columns={"dst_account": "account_id"}).sort_values("timestamp")
+    outs = (
+        mtx[mtx["src_account"].isin(mset)][["src_account", "timestamp", "amount"]]
+        .rename(columns={"src_account": "account_id", "timestamp": "out_ts", "amount": "out_amt"})
+        .sort_values("out_ts")
+    )
+    ins = (
+        transfers[transfers["dst_account"].isin(mset)][["dst_account", "timestamp", "amount"]]
+        .rename(columns={"dst_account": "account_id"})
+        .sort_values("timestamp")
+    )
     if len(ins) and len(outs):
-        m = pd.merge_asof(ins, outs, left_on="timestamp", right_on="out_ts", by="account_id", direction="forward",
-                          tolerance=pd.Timedelta(hours=24), allow_exact_matches=False)
+        m = pd.merge_asof(
+            ins, outs, left_on="timestamp", right_on="out_ts", by="account_id", direction="forward", tolerance=pd.Timedelta(hours=24), allow_exact_matches=False
+        )
         fast = m[m["out_ts"].notna() & (m["out_amt"] >= 0.7 * m["amount"])]
         accs = fast["account_id"].unique()
         if len(accs) >= 2:
             med = float((fast["out_ts"] - fast["timestamp"]).dt.total_seconds().median() / 3600)
-            hits["rapid_pass_through"] = {"count": int(len(fast)), "accounts": sorted(accs.tolist())[:10],
-                                          "median_hours": round(med, 1),
-                                          "summary": f"{len(accs)} members forwarded incoming funds within 24h (median {med:.1f}h)"}
+            hits["rapid_pass_through"] = {
+                "count": int(len(fast)),
+                "accounts": sorted(accs.tolist())[:10],
+                "median_hours": round(med, 1),
+                "summary": f"{len(accs)} members forwarded incoming funds within 24h (median {med:.1f}h)",
+            }
 
     # fan-out: one member pays 3+ other members within 48h
     if len(internal):
@@ -139,8 +157,7 @@ def analyse_group(t: Tables, members: list[str], risk: pd.Series, cfg: RingConfi
                 if n >= 3 and (best is None or n > best[1]):
                     best = (src, n)
         if best:
-            hits["fan_out"] = {"hub": best[0], "recipients": best[1],
-                               "summary": f"{best[0]} sent funds to {best[1]} members within 48h"}
+            hits["fan_out"] = {"hub": best[0], "recipients": best[1], "summary": f"{best[0]} sent funds to {best[1]} members within 48h"}
 
     # collection hub: member receives from 3+ external accounts
     if len(inbound_ext):
@@ -148,16 +165,22 @@ def analyse_group(t: Tables, members: list[str], risk: pd.Series, cfg: RingConfi
         hubs = ext[ext >= 3]
         if len(hubs):
             h = hubs.idxmax()
-            hits["collection_hub"] = {"hub": h, "external_senders": int(hubs.max()),
-                                      "summary": f"{h} received transfers from {int(hubs.max())} outside accounts"}
+            hits["collection_hub"] = {
+                "hub": h,
+                "external_senders": int(hubs.max()),
+                "summary": f"{h} received transfers from {int(hubs.max())} outside accounts",
+            }
 
     # structuring: several sub-1,000 cash deposits on 2+ members
     cash = mtx[(mtx["tx_type"] == "deposit") & (mtx["channel"] == "cash") & mtx["amount"].between(300, 999.99) & mtx["dst_account"].isin(mset)]
     per = cash.groupby("dst_account").size()
     per = per[per >= 2]
     if len(per) >= 2:
-        hits["structuring"] = {"accounts": int(len(per)), "deposits": int(per.sum()),
-                               "summary": f"{int(per.sum())} cash deposits just under 1,000 across {len(per)} members"}
+        hits["structuring"] = {
+            "accounts": int(len(per)),
+            "deposits": int(per.sum()),
+            "summary": f"{int(per.sum())} cash deposits just under 1,000 across {len(per)} members",
+        }
 
     # high-risk cash-out
     out_all = mtx[mtx["src_account"].isin(mset) & mtx["tx_type"].isin(["payment", "withdrawal", "transfer"])]
@@ -167,8 +190,11 @@ def analyse_group(t: Tables, members: list[str], risk: pd.Series, cfg: RingConfi
     co_share = float(cash_out["amount"].sum()) / out_val if out_val else 0.0
     hr_pay = cash_out[cash_out["merchant_id"].isin(hr_merchants)]
     if co_share >= 0.3 and len(hr_pay) >= 2:
-        hits["high_risk_cash_out"] = {"share": round(co_share, 3), "transactions": int(len(cash_out)),
-                                      "summary": f"{co_share:.0%} of outgoing value left via withdrawals / high-risk merchants"}
+        hits["high_risk_cash_out"] = {
+            "share": round(co_share, 3),
+            "transactions": int(len(cash_out)),
+            "summary": f"{co_share:.0%} of outgoing value left via withdrawals / high-risk merchants",
+        }
 
     # scoring
     member_risk = risk.reindex(members).fillna(0.0)
@@ -177,7 +203,9 @@ def analyse_group(t: Tables, members: list[str], risk: pd.Series, cfg: RingConfi
     pattern = min(1.0, sum(TYPOLOGY_WEIGHTS[k] for k in hits) / 1.5)
     score = 100 * (0.4 * float(member_risk.mean()) + 0.5 * pattern + 0.1 * min(1.0, density * 3))
 
-    susp = pd.concat([internal, inbound_ext[inbound_ext["dst_account"].isin([hits.get("collection_hub", {}).get("hub")])], cash, hr_pay]).drop_duplicates("transaction_id")
+    susp = pd.concat([internal, inbound_ext[inbound_ext["dst_account"].isin([hits.get("collection_hub", {}).get("hub")])], cash, hr_pay]).drop_duplicates(
+        "transaction_id"
+    )
     span = (susp["timestamp"].min(), susp["timestamp"].max()) if len(susp) else (None, None)
     entities = {
         "devices": hits.get("shared_device", {}).get("entities", []),
@@ -250,11 +278,14 @@ def ring_links(t: Tables, groups: list[dict], max_entity_degree: int = 15) -> li
         df = df[df["account_id"].isin(owner)]
         deg = df.groupby(key)["account_id"].nunique()
         df = df[df[key].isin(deg[deg <= max_entity_degree].index)].assign(ring=lambda d: d["account_id"].map(owner))
-        for ent, g in df.groupby(key):
+        for _ent, g in df.groupby(key):
             rings = sorted(set(g["ring"]))
             for i in range(len(rings)):
                 for j in range(i + 1, len(rings)):
-                    l = links.setdefault((rings[i], rings[j]), {"source": rings[i], "target": rings[j], "shared_devices": 0, "shared_ips": 0, "transfers": 0, "transfer_value": 0.0})
+                    l = links.setdefault(
+                        (rings[i], rings[j]),
+                        {"source": rings[i], "target": rings[j], "shared_devices": 0, "shared_ips": 0, "transfers": 0, "transfer_value": 0.0},
+                    )
                     l["shared_devices" if kind == "shared_device" else "shared_ips"] += 1
     tr = t.transactions[(t.transactions["tx_type"] == "transfer") & t.transactions["src_account"].isin(owner) & t.transactions["dst_account"].isin(owner)]
     tr = tr.assign(rs=tr["src_account"].map(owner), rd=tr["dst_account"].map(owner))

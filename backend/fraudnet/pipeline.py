@@ -40,7 +40,7 @@ def ring_evaluation(t: Tables, groups: list[dict], cfg: ExperimentConfig) -> dic
         "all_rings": evaluate_rings(groups, t.accounts),
         "test_period_rings": evaluate_rings(groups, t.accounts, focus_accounts=test_accounts),
         "note": "Ground truth exists only because the data is synthetic. 'all_rings' includes accounts whose "
-                "scores are in-sample for the models; 'test_period_rings' only covers out-of-sample accounts.",
+        "scores are in-sample for the models; 'test_period_rings' only covers out-of-sample accounts.",
     }
 
 
@@ -64,7 +64,7 @@ def main() -> None:
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     m = run(args.out)
-    for name, r in m["models"].items():
+    for _name, r in m["models"].items():
         t = r["test"]
         print(f"{r['label']:32s} PR-AUC={t['pr_auc']}  ROC-AUC={t['roc_auc']}  P={t['precision']}  R={t['recall']}  F1={t['f1']}")
     print("Ring detection:", json.dumps(m["ring_detection"], indent=2))

@@ -3,14 +3,15 @@
 import sys
 from pathlib import Path
 
-from alembic import context
 from sqlalchemy import engine_from_config, pool
+
+from alembic import context
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import models  # noqa: E402,F401  (registers tables)
-from app.config import get_settings  # noqa: E402
-from app.db import Base  # noqa: E402
+from app import models  # noqa: F401  (registers tables)
+from app.config import get_settings
+from app.db import Base
 
 config = context.config
 config.set_main_option("sqlalchemy.url", get_settings().database_url)
@@ -18,8 +19,7 @@ target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
-    context.configure(url=config.get_main_option("sqlalchemy.url"), target_metadata=target_metadata, literal_binds=True,
-                      render_as_batch=True)
+    context.configure(url=config.get_main_option("sqlalchemy.url"), target_metadata=target_metadata, literal_binds=True, render_as_batch=True)
     with context.begin_transaction():
         context.run_migrations()
 

@@ -29,16 +29,109 @@ import pandas as pd
 
 from fraudnet.config import HIGH_RISK_MERCHANT_CATEGORIES, SyntheticConfig
 
-FIRST_NAMES = (
-    "Aarav Aditi Alex Amara Ana Arjun Ben Chen Chloe Daniel Diya Elena Ethan Fatima Felix Grace Hana "
-    "Ishaan Isla Jamal Jia Jonas Kabir Kai Lara Leo Lina Luca Maya Mei Mira Noah Nora Omar Priya Rahul "
-    "Riya Rosa Sam Sara Sofia Tara Theo Uma Victor Wei Yara Yusuf Zara Zoe"
-).split()
-LAST_NAMES = (
-    "Agarwal Ahmed Bauer Brown Carter Chen Costa Das Dubois Evans Fischer Garcia Gupta Haddad Hughes Ito "
-    "Iyer Jensen Khan Kim Kumar Lee Lopez Martin Mehta Meyer Moreau Nair Novak Okafor Patel Rao Reddy "
-    "Rossi Sato Schmidt Shah Silva Singh Smith Suzuki Tan Taylor Walker Wang Wilson Wong Yadav Zhang"
-).split()
+FIRST_NAMES = [
+    "Aarav",
+    "Aditi",
+    "Alex",
+    "Amara",
+    "Ana",
+    "Arjun",
+    "Ben",
+    "Chen",
+    "Chloe",
+    "Daniel",
+    "Diya",
+    "Elena",
+    "Ethan",
+    "Fatima",
+    "Felix",
+    "Grace",
+    "Hana",
+    "Ishaan",
+    "Isla",
+    "Jamal",
+    "Jia",
+    "Jonas",
+    "Kabir",
+    "Kai",
+    "Lara",
+    "Leo",
+    "Lina",
+    "Luca",
+    "Maya",
+    "Mei",
+    "Mira",
+    "Noah",
+    "Nora",
+    "Omar",
+    "Priya",
+    "Rahul",
+    "Riya",
+    "Rosa",
+    "Sam",
+    "Sara",
+    "Sofia",
+    "Tara",
+    "Theo",
+    "Uma",
+    "Victor",
+    "Wei",
+    "Yara",
+    "Yusuf",
+    "Zara",
+    "Zoe",
+]
+LAST_NAMES = [
+    "Agarwal",
+    "Ahmed",
+    "Bauer",
+    "Brown",
+    "Carter",
+    "Chen",
+    "Costa",
+    "Das",
+    "Dubois",
+    "Evans",
+    "Fischer",
+    "Garcia",
+    "Gupta",
+    "Haddad",
+    "Hughes",
+    "Ito",
+    "Iyer",
+    "Jensen",
+    "Khan",
+    "Kim",
+    "Kumar",
+    "Lee",
+    "Lopez",
+    "Martin",
+    "Mehta",
+    "Meyer",
+    "Moreau",
+    "Nair",
+    "Novak",
+    "Okafor",
+    "Patel",
+    "Rao",
+    "Reddy",
+    "Rossi",
+    "Sato",
+    "Schmidt",
+    "Shah",
+    "Silva",
+    "Singh",
+    "Smith",
+    "Suzuki",
+    "Tan",
+    "Taylor",
+    "Walker",
+    "Wang",
+    "Wilson",
+    "Wong",
+    "Yadav",
+    "Zhang",
+]
 
 MERCHANT_CATEGORIES = {
     # category: (share of merchants, mean amount)
@@ -216,7 +309,7 @@ def generate(cfg: SyntheticConfig | None = None) -> SyntheticDataset:
     merchants = _build_merchants(b)
     low_risk_merchants = merchants.loc[~merchants.is_high_risk, "merchant_id"].to_numpy()
     high_risk_merchants = merchants.loc[merchants.is_high_risk, "merchant_id"].to_numpy()
-    merchant_mean = {m: MERCHANT_CATEGORIES[c][1] for m, c in zip(merchants.merchant_id, merchants.category)}
+    merchant_mean = {m: MERCHANT_CATEGORIES[c][1] for m, c in zip(merchants.merchant_id, merchants.category, strict=False)}
 
     cgnat_ips = [b.new_ip("cgnat") for _ in range(cfg.cgnat_ip_count)]
     vpn_exit_ips = [b.new_ip("vpn") for _ in range(12)]  # commercial VPN exits shared by many legit users
@@ -418,8 +511,19 @@ def generate(cfg: SyntheticConfig | None = None) -> SyntheticDataset:
         def hop(day: float, src: str, dst: str | None, amt: float, kind="transfer", merchant=None):
             dev, ip = rinfra(src)
             # exact fractional day: preserves the ordering of chained hops (A->B then B->C)
-            b.add_tx(float(day), kind, amt, src=src, dst=dst, merchant=merchant, device=dev, ip=ip, fraud=1, ring=ring_id,
-                     channel="atm" if kind == "withdrawal" else None)
+            b.add_tx(
+                float(day),
+                kind,
+                amt,
+                src=src,
+                dst=dst,
+                merchant=merchant,
+                device=dev,
+                ip=ip,
+                fraud=1,
+                ring=ring_id,
+                channel="atm" if kind == "withdrawal" else None,
+            )
 
         def cash_out(day: float, src: str, amt: float):
             if r.random() < 0.6 and len(high_risk_merchants):
@@ -463,8 +567,15 @@ def generate(cfg: SyntheticConfig | None = None) -> SyntheticDataset:
                     if m != target:
                         hop(t_in(0.7, 1.0), m, target, float(r.uniform(600, 2500)))
         b.rings.append(
-            {"ring_id": ring_id, "size": len(members), "start_day": round(start, 2), "duration_days": round(duration, 2),
-             "careful": careful, "typologies": ",".join(typologies), "members": ",".join(members)}
+            {
+                "ring_id": ring_id,
+                "size": len(members),
+                "start_day": round(start, 2),
+                "duration_days": round(duration, 2),
+                "careful": careful,
+                "typologies": ",".join(typologies),
+                "members": ",".join(members),
+            }
         )
 
     # ---------------- lone account-takeover fraud ----------------
@@ -484,7 +595,9 @@ def generate(cfg: SyntheticConfig | None = None) -> SyntheticDataset:
                 to = str(r.choice(personal_accounts))
                 b.add_tx(b.ts(day, hour), "transfer", r.lognormal(np.log(1200), 0.5), src=aid, dst=to, device=dev, ip=ip, fraud=1)
             else:
-                b.add_tx(b.ts(day, hour), "payment", r.lognormal(np.log(700), 0.5), src=aid, merchant=str(r.choice(high_risk_merchants)), device=dev, ip=ip, fraud=1)
+                b.add_tx(
+                    b.ts(day, hour), "payment", r.lognormal(np.log(700), 0.5), src=aid, merchant=str(r.choice(high_risk_merchants)), device=dev, ip=ip, fraud=1
+                )
 
     # ---------------- assemble ----------------
     tx = pd.DataFrame(b.tx)

@@ -2,23 +2,24 @@
 
 import os
 import tempfile
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 TMP = Path(tempfile.mkdtemp(prefix="fraudnet-test-"))
-os.environ.update({
-    "DATABASE_URL": f"sqlite:///{(TMP / 'test.db').as_posix()}",
-    "ARTIFACT_DIR": str(TMP / "artifacts"),
-    "UPLOAD_DIR": str(TMP / "uploads"),
-    "JWT_SECRET": "test-secret-for-pytest-only-0123456789",
-    "ADMIN_PASSWORD": "admin-test-pass-123",
-    "ANALYST_PASSWORD": "analyst-test-pass-123",
-    "VIEWER_PASSWORD": "viewer-test-pass-123",
-    "LOAD_ENGINE_ON_STARTUP": "false",
-    "ENVIRONMENT": "test",
-})
+os.environ.update(
+    {
+        "DATABASE_URL": f"sqlite:///{(TMP / 'test.db').as_posix()}",
+        "ARTIFACT_DIR": str(TMP / "artifacts"),
+        "UPLOAD_DIR": str(TMP / "uploads"),
+        "JWT_SECRET": "test-secret-for-pytest-only-0123456789",
+        "ADMIN_PASSWORD": "admin-test-pass-123",
+        "ANALYST_PASSWORD": "analyst-test-pass-123",
+        "VIEWER_PASSWORD": "viewer-test-pass-123",
+        "LOAD_ENGINE_ON_STARTUP": "false",
+        "ENVIRONMENT": "test",
+    }
+)
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -29,8 +30,10 @@ from app.engine import engine  # noqa: E402
 from app.main import app  # noqa: E402
 from fraudnet.config import ExperimentConfig, GNNConfig, SyntheticConfig  # noqa: E402
 
-CFG = ExperimentConfig(synthetic=SyntheticConfig(seed=11, n_customers=900, n_merchants=80, n_rings=16, n_lone_fraudsters=8, cgnat_ip_count=6),
-                       gnn=GNNConfig(epochs=30, patience=30, hidden_dim=16))
+CFG = ExperimentConfig(
+    synthetic=SyntheticConfig(seed=11, n_customers=900, n_merchants=80, n_rings=16, n_lone_fraudsters=8, cgnat_ip_count=6),
+    gnn=GNNConfig(epochs=30, patience=30, hidden_dim=16),
+)
 
 
 @pytest.fixture(scope="module")
@@ -145,8 +148,11 @@ def test_graph_endpoints(client):
 def test_live_scoring_creates_transaction(client):
     h = login(client)
     acc = client.get("/api/accounts", headers=h, params={"page_size": 2}).json()["items"]
-    r = client.post("/api/transactions/score", headers=h, json={"tx_type": "transfer", "src_account": acc[0]["account_id"],
-                                                                "dst_account": acc[1]["account_id"], "amount": 250.0})
+    r = client.post(
+        "/api/transactions/score",
+        headers=h,
+        json={"tx_type": "transfer", "src_account": acc[0]["account_id"], "dst_account": acc[1]["account_id"], "amount": 250.0},
+    )
     assert r.status_code == 200, r.text
     tx = r.json()["transaction"]
     assert 0 <= tx["risk_score"] <= 1
@@ -156,11 +162,13 @@ def test_live_scoring_creates_transaction(client):
 
 def test_csv_upload_validation(client):
     h = login(client)
-    csv = ("transaction_id,timestamp,tx_type,src_account,dst_account,merchant_id,amount,device_id,ip_address\n"
-           "UP-1,2026-06-29 10:00,transfer,NEW-A,NEW-B,,1500,DEV-NEW-1,10.250.1.1\n"
-           "UP-2,2026-06-29 10:30,transfer,NEW-B,NEW-C,,1450,DEV-NEW-1,10.250.1.1\n"
-           "UP-3,not a date,transfer,NEW-B,NEW-C,,10,,\n"
-           "UP-4,2026-06-29 11:00,payment,NEW-C,,,-5,,\n")
+    csv = (
+        "transaction_id,timestamp,tx_type,src_account,dst_account,merchant_id,amount,device_id,ip_address\n"
+        "UP-1,2026-06-29 10:00,transfer,NEW-A,NEW-B,,1500,DEV-NEW-1,10.250.1.1\n"
+        "UP-2,2026-06-29 10:30,transfer,NEW-B,NEW-C,,1450,DEV-NEW-1,10.250.1.1\n"
+        "UP-3,not a date,transfer,NEW-B,NEW-C,,10,,\n"
+        "UP-4,2026-06-29 11:00,payment,NEW-C,,,-5,,\n"
+    )
     r = client.post("/api/transactions/upload", headers=h, files={"file": ("batch.csv", csv, "text/csv")})
     assert r.status_code == 200, r.text
     body = r.json()

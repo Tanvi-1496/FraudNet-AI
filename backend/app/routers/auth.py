@@ -25,8 +25,14 @@ class UserCreate(BaseModel):
 
 
 def user_out(u: User) -> dict:
-    return {"id": u.id, "email": u.email, "full_name": u.full_name, "role": u.role, "is_active": u.is_active,
-            "last_login": u.last_login.isoformat() if u.last_login else None}
+    return {
+        "id": u.id,
+        "email": u.email,
+        "full_name": u.full_name,
+        "role": u.role,
+        "is_active": u.is_active,
+        "last_login": u.last_login.isoformat() if u.last_login else None,
+    }
 
 
 @router.post("/login")

@@ -81,16 +81,16 @@ def build_hetero_graph(t: Tables, cutoff: pd.Timestamp | None, account_x: pd.Dat
     dtype = t.devices.set_index("device_id")["device_type"].reindex(dev_idx)
     d_acc = dev_links.groupby("device_id")["account_id"].nunique().reindex(dev_idx)
     d_tx = dev_links.groupby("device_id")["n_tx"].sum().reindex(dev_idx)
-    data["device"].x = torch.tensor(
-        np.c_[np.log1p(d_acc), np.log1p(d_tx), *[(dtype == k).to_numpy() for k in DEVICE_TYPES]].astype(np.float32)
-    ).reshape(len(dev_idx), 2 + len(DEVICE_TYPES))
+    data["device"].x = torch.tensor(np.c_[np.log1p(d_acc), np.log1p(d_tx), *[(dtype == k).to_numpy() for k in DEVICE_TYPES]].astype(np.float32)).reshape(
+        len(dev_idx), 2 + len(DEVICE_TYPES)
+    )
 
     itype = t.ips.set_index("ip_id")["ip_type"].reindex(ip_idx)
     i_acc = ip_links.groupby("ip_id")["account_id"].nunique().reindex(ip_idx)
     i_tx = ip_links.groupby("ip_id")["n_tx"].sum().reindex(ip_idx)
-    data["ip"].x = torch.tensor(
-        np.c_[np.log1p(i_acc), np.log1p(i_tx), *[(itype == k).to_numpy() for k in IP_TYPES]].astype(np.float32)
-    ).reshape(len(ip_idx), 2 + len(IP_TYPES))
+    data["ip"].x = torch.tensor(np.c_[np.log1p(i_acc), np.log1p(i_tx), *[(itype == k).to_numpy() for k in IP_TYPES]].astype(np.float32)).reshape(
+        len(ip_idx), 2 + len(IP_TYPES)
+    )
 
     m_tx = pay_links.groupby("merchant_id")["size"].sum().reindex(mer_idx).fillna(0)
     m_acc = pay_links.groupby("merchant_id")["src_account"].nunique().reindex(mer_idx).fillna(0)

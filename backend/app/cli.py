@@ -1,8 +1,8 @@
 """Operations CLI.
 
-    python -m app.cli migrate                      # alembic upgrade head
-    python -m app.cli bootstrap [--retrain] [--force]
-    python -m app.cli create-user EMAIL --role analyst   (password read from FRAUDNET_NEW_PASSWORD)
+python -m app.cli migrate                      # alembic upgrade head
+python -m app.cli bootstrap [--retrain] [--force]
+python -m app.cli create-user EMAIL --role analyst   (password read from FRAUDNET_NEW_PASSWORD)
 """
 
 from __future__ import annotations
@@ -13,9 +13,9 @@ import logging
 import os
 from pathlib import Path
 
-from alembic import command
 from alembic.config import Config
 
+from alembic import command
 from app.db import SessionLocal
 from app.models import User
 from app.security import hash_password

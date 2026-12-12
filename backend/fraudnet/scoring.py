@@ -33,6 +33,16 @@ class ScoreResult:
     attention: dict | None
 
 
+def required_artifacts() -> list[str]:
+    """Files a complete training run writes; weights are not committed to git."""
+    return ["metrics.json", "gnn_preprocessor.joblib", *(f"{n}.joblib" for n in TABULAR_COLUMNS), *(f"{n}.pt" for n in GNN_MODELS)]
+
+
+def artifacts_complete(artifact_dir: str | Path) -> bool:
+    d = Path(artifact_dir)
+    return all((d / f).exists() for f in required_artifacts())
+
+
 class Predictor:
     def __init__(self, artifact_dir: str | Path):
         self.dir = Path(artifact_dir)
@@ -43,8 +53,15 @@ class Predictor:
         for name in GNN_MODELS:
             ck = torch.load(self.dir / f"{name}.pt", weights_only=False)
             hp = ck["hyperparameters"]
-            m = HeteroGNN(ck["in_dims"], [tuple(e) for e in ck["edge_types"]], hidden=hp["hidden"], num_layers=hp["num_layers"],
-                          conv=ck["kind"], heads=hp["heads"], dropout=hp["dropout"])
+            m = HeteroGNN(
+                ck["in_dims"],
+                [tuple(e) for e in ck["edge_types"]],
+                hidden=hp["hidden"],
+                num_layers=hp["num_layers"],
+                conv=ck["kind"],
+                heads=hp["heads"],
+                dropout=hp["dropout"],
+            )
             m.load_state_dict(ck["state_dict"])
             m.eval()
             self.gnn[name] = m
@@ -81,8 +98,15 @@ TX_RULES = {
     "rapid_pass_through": "Moves on funds received in the previous 24 hours",
     "structuring": "Cash deposit just under the 1,000 reporting level",
 }
-RULE_WEIGHTS = {"amount_anomaly": 0.25, "new_device": 0.15, "anonymising_ip": 0.2, "high_risk_merchant": 0.2,
-                "night_time": 0.1, "rapid_pass_through": 0.3, "structuring": 0.2}
+RULE_WEIGHTS = {
+    "amount_anomaly": 0.25,
+    "new_device": 0.15,
+    "anonymising_ip": 0.2,
+    "high_risk_merchant": 0.2,
+    "night_time": 0.1,
+    "rapid_pass_through": 0.3,
+    "structuring": 0.2,
+}
 
 
 def score_transactions(t: Tables, account_risk: pd.Series, risk_cut: float = 0.5) -> pd.DataFrame:
@@ -104,8 +128,8 @@ def score_transactions(t: Tables, account_risk: pd.Series, risk_cut: float = 0.5
     g = la.groupby(out["src_account"])
     n_prev = g.cumcount()
     mean_prev = (g.cumsum() - la) / n_prev.replace(0, np.nan)
-    sq_prev = ((la ** 2).groupby(out["src_account"]).cumsum() - la ** 2) / n_prev.replace(0, np.nan)
-    std_prev = np.sqrt((sq_prev - mean_prev ** 2).clip(lower=0)).clip(lower=0.35)
+    sq_prev = ((la**2).groupby(out["src_account"]).cumsum() - la**2) / n_prev.replace(0, np.nan)
+    std_prev = np.sqrt((sq_prev - mean_prev**2).clip(lower=0)).clip(lower=0.35)
     z = (la - mean_prev) / std_prev
     flags["amount_anomaly"] = ((z > 2.5) & (n_prev >= 5)).reindex(tx.index, fill_value=False)
 
@@ -123,11 +147,15 @@ def score_transactions(t: Tables, account_risk: pd.Series, risk_cut: float = 0.5
     flags["structuring"] = (tx["tx_type"] == "deposit") & (tx["channel"] == "cash") & tx["amount"].between(900, 999.99)
 
     # rapid pass-through: outgoing tx preceded by an incoming transfer (>= this amount * 0.7) within 24h
-    ins = tx[(tx["tx_type"] == "transfer")][["dst_account", "timestamp", "amount"]].rename(
-        columns={"dst_account": "acct", "timestamp": "in_ts", "amount": "in_amt"}).sort_values("in_ts")
+    ins = (
+        tx[(tx["tx_type"] == "transfer")][["dst_account", "timestamp", "amount"]]
+        .rename(columns={"dst_account": "acct", "timestamp": "in_ts", "amount": "in_amt"})
+        .sort_values("in_ts")
+    )
     outs = out[["src_account", "timestamp", "amount"]].rename(columns={"src_account": "acct"}).reset_index().sort_values("timestamp")
-    m = pd.merge_asof(outs, ins, left_on="timestamp", right_on="in_ts", by="acct", direction="backward",
-                      tolerance=pd.Timedelta(hours=24), allow_exact_matches=False)
+    m = pd.merge_asof(
+        outs, ins, left_on="timestamp", right_on="in_ts", by="acct", direction="backward", tolerance=pd.Timedelta(hours=24), allow_exact_matches=False
+    )
     rp = m["in_ts"].notna() & (m["amount"] >= 0.7 * m["in_amt"])
     flags["rapid_pass_through"] = pd.Series(rp.to_numpy(), index=m["index"]).reindex(tx.index, fill_value=False)
 

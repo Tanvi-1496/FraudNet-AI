@@ -54,8 +54,7 @@ def csv_response(rows: list[dict], filename: str) -> StreamingResponse:
             # neutralise spreadsheet formula injection
             w.writerow({k: (f"'{v}" if isinstance(v, str) and v[:1] in ("=", "+", "-", "@") else v) for k, v in r.items()})
     buf.seek(0)
-    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
-                             headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 def not_found(what: str, ident: str) -> HTTPException:

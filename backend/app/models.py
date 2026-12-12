@@ -6,7 +6,7 @@ models and ring detection and are never used as features or shown as evidence.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -15,7 +15,7 @@ from app.db import Base
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 class User(Base):
@@ -159,7 +159,7 @@ class Case(Base):
     resolution: Mapped[str | None] = mapped_column(String(30), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
-    notes: Mapped[list["CaseNote"]] = relationship(back_populates="case", cascade="all, delete-orphan", order_by="CaseNote.created_at")
+    notes: Mapped[list[CaseNote]] = relationship(back_populates="case", cascade="all, delete-orphan", order_by="CaseNote.created_at")
 
 
 class CaseNote(Base):

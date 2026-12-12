@@ -29,7 +29,7 @@ def trace_paths(t: Tables, source: str, target: str, max_depth: int = 4, limit: 
         return []
     paths = []
     for p in nx.all_simple_paths(g, source, target, cutoff=max_depth):
-        hops = [{"from": a, "to": b, "count": g[a][b]["count"], "amount": round(g[a][b]["amount"], 2)} for a, b in zip(p, p[1:])]
+        hops = [{"from": a, "to": b, "count": g[a][b]["count"], "amount": round(g[a][b]["amount"], 2)} for a, b in zip(p, p[1:], strict=False)]
         paths.append({"accounts": p, "length": len(p) - 1, "bottleneck_amount": min(h["amount"] for h in hops), "hops": hops})
         if len(paths) >= limit * 5:
             break
@@ -52,8 +52,16 @@ def trace_downstream(t: Tables, account_id: str, depth: int = 3, max_gap_hours: 
                 g = g[(g["timestamp"] > since) & (g["timestamp"] <= since + pd.Timedelta(hours=max_gap_hours))]
             g = g.nlargest(max_branch, "amount")
             for r in g.itertuples(index=False):
-                edges.append({"transaction_id": r.transaction_id, "from": acc, "to": r.dst_account, "amount": round(float(r.amount), 2),
-                              "timestamp": r.timestamp.isoformat(), "level": level})
+                edges.append(
+                    {
+                        "transaction_id": r.transaction_id,
+                        "from": acc,
+                        "to": r.dst_account,
+                        "amount": round(float(r.amount), 2),
+                        "timestamp": r.timestamp.isoformat(),
+                        "level": level,
+                    }
+                )
                 if r.dst_account not in nodes:
                     nodes[r.dst_account] = {"id": r.dst_account, "level": level}
                     nxt.append((r.dst_account, r.timestamp))

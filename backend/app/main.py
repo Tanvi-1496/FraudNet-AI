@@ -76,10 +76,21 @@ def _error(status_code: int, code: str, message: str, details=None) -> JSONRespo
 
 @app.exception_handler(HTTPException)
 async def http_error(_: Request, exc: HTTPException):
-    codes = {400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found", 409: "conflict",
-             413: "payload_too_large", 422: "validation_error", 503: "unavailable"}
-    return JSONResponse(status_code=exc.status_code, headers=getattr(exc, "headers", None),
-                        content={"error": {"code": codes.get(exc.status_code, "error"), "message": str(exc.detail), "details": None}})
+    codes = {
+        400: "bad_request",
+        401: "unauthorized",
+        403: "forbidden",
+        404: "not_found",
+        409: "conflict",
+        413: "payload_too_large",
+        422: "validation_error",
+        503: "unavailable",
+    }
+    return JSONResponse(
+        status_code=exc.status_code,
+        headers=getattr(exc, "headers", None),
+        content={"error": {"code": codes.get(exc.status_code, "error"), "message": str(exc.detail), "details": None}},
+    )
 
 
 @app.exception_handler(RequestValidationError)

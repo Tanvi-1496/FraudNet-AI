@@ -55,7 +55,7 @@ class HeteroGNN(nn.Module):
     def forward(self, x_dict, edge_index_dict, return_attention: bool = False):
         h = {nt: F.relu(self.encoders[nt](x)) for nt, x in x_dict.items()}
         attention = {}
-        for li, (convs, norms) in enumerate(zip(self.layers, self.norms)):
+        for li, (convs, norms) in enumerate(zip(self.layers, self.norms, strict=False)):
             out = {nt: torch.zeros_like(v) for nt, v in h.items()}
             count = {nt: 0 for nt in h}
             for et in self.edge_types:

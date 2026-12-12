@@ -23,18 +23,38 @@ SORTS = {"timestamp": Transaction.timestamp, "amount": Transaction.amount, "risk
 
 
 def tx_out(t: Transaction, tier=None) -> dict:
-    return {"transaction_id": t.transaction_id, "timestamp": iso(t.timestamp), "tx_type": t.tx_type, "src_account": t.src_account,
-            "dst_account": t.dst_account, "merchant_id": t.merchant_id, "amount": t.amount, "currency": t.currency, "channel": t.channel,
-            "device_id": t.device_id, "ip_id": t.ip_id, "data_source": t.data_source, "risk_score": round(t.risk_score, 4),
-            "risk_tier": tier(t.risk_score) if tier else None, "reasons": decode_reasons(t.reason_mask), "scored_at": iso(t.scored_at)}
+    return {
+        "transaction_id": t.transaction_id,
+        "timestamp": iso(t.timestamp),
+        "tx_type": t.tx_type,
+        "src_account": t.src_account,
+        "dst_account": t.dst_account,
+        "merchant_id": t.merchant_id,
+        "amount": t.amount,
+        "currency": t.currency,
+        "channel": t.channel,
+        "device_id": t.device_id,
+        "ip_id": t.ip_id,
+        "data_source": t.data_source,
+        "risk_score": round(t.risk_score, 4),
+        "risk_tier": tier(t.risk_score) if tier else None,
+        "reasons": decode_reasons(t.reason_mask),
+        "scored_at": iso(t.scored_at),
+    }
 
 
 def _filtered(q, tx_type, min_risk, max_risk, account, date_from, date_to, source):
     stmt = select(Transaction)
     if q:
         like = f"%{q.strip()[:64]}%"
-        stmt = stmt.where(or_(Transaction.transaction_id.ilike(like), Transaction.src_account.ilike(like),
-                              Transaction.dst_account.ilike(like), Transaction.merchant_id.ilike(like)))
+        stmt = stmt.where(
+            or_(
+                Transaction.transaction_id.ilike(like),
+                Transaction.src_account.ilike(like),
+                Transaction.dst_account.ilike(like),
+                Transaction.merchant_id.ilike(like),
+            )
+        )
     if tx_type:
         stmt = stmt.where(Transaction.tx_type == tx_type)
     if min_risk is not None:
@@ -72,18 +92,27 @@ def list_transactions(
     eng = require_engine()
     col = SORTS[sort]
     stmt = _filtered(q, tx_type, min_risk, max_risk, account, date_from, date_to, source).order_by(
-        col.desc() if order == "desc" else col.asc(), Transaction.transaction_id)
+        col.desc() if order == "desc" else col.asc(), Transaction.transaction_id
+    )
     rows, meta = paginate(db, stmt, page, page_size)
     return {"items": [tx_out(t, eng.tier) for t in rows], **meta}
 
 
 @router.get("/export.csv")
-def export_transactions(q: str | None = None, tx_type: str | None = None, min_risk: float | None = Query(None, ge=0, le=1),
-                        account: str | None = None, request: Request = None, user: User = Depends(require_role("analyst")),
-                        db: Session = Depends(get_db)):
+def export_transactions(
+    q: str | None = None,
+    tx_type: str | None = None,
+    min_risk: float | None = Query(None, ge=0, le=1),
+    account: str | None = None,
+    request: Request = None,
+    user: User = Depends(require_role("analyst")),
+    db: Session = Depends(get_db),
+):
     stmt = _filtered(q, tx_type, min_risk, None, account, None, None, None).order_by(Transaction.risk_score.desc()).limit(10_000)
-    rows = [{k: v for k, v in tx_out(t).items() if k not in ("reasons", "risk_tier")} | {"reasons": "; ".join(r["label"] for r in decode_reasons(t.reason_mask))}
-            for t in db.scalars(stmt)]
+    rows = [
+        {k: v for k, v in tx_out(t).items() if k not in ("reasons", "risk_tier")} | {"reasons": "; ".join(r["label"] for r in decode_reasons(t.reason_mask))}
+        for t in db.scalars(stmt)
+    ]
     audit(db, request, user, "export_transactions", rows=len(rows))
     db.commit()
     return csv_response(rows, "fraudnet_transactions.csv")
@@ -92,34 +121,64 @@ def export_transactions(q: str | None = None, tx_type: str | None = None, min_ri
 @router.get("/stats")
 def stats(_: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Dataset statistics and data-quality report."""
-    n, first, last, total, mean, mx = db.execute(select(func.count(), func.min(Transaction.timestamp), func.max(Transaction.timestamp),
-                                                        func.sum(Transaction.amount), func.avg(Transaction.amount), func.max(Transaction.amount))).one()
-    by_type = db.execute(select(Transaction.tx_type, func.count(), func.sum(Transaction.amount), func.avg(Transaction.amount))
-                         .group_by(Transaction.tx_type)).all()
+    n, first, last, total, mean, mx = db.execute(
+        select(
+            func.count(),
+            func.min(Transaction.timestamp),
+            func.max(Transaction.timestamp),
+            func.sum(Transaction.amount),
+            func.avg(Transaction.amount),
+            func.max(Transaction.amount),
+        )
+    ).one()
+    by_type = db.execute(
+        select(Transaction.tx_type, func.count(), func.sum(Transaction.amount), func.avg(Transaction.amount)).group_by(Transaction.tx_type)
+    ).all()
     by_source = dict(db.execute(select(Transaction.data_source, func.count()).group_by(Transaction.data_source)).all())
     by_channel = dict(db.execute(select(Transaction.channel, func.count()).group_by(Transaction.channel)).all())
     week = func.strftime("%Y-%W", Transaction.timestamp) if db.get_bind().dialect.name == "sqlite" else func.to_char(Transaction.timestamp, "IYYY-IW")
     weekly = db.execute(select(week, func.count(), func.sum(Transaction.amount), func.min(Transaction.timestamp)).group_by(week).order_by(week)).all()
-    missing = db.execute(select(
-        func.sum(case((Transaction.device_id.is_(None), 1), else_=0)), func.sum(case((Transaction.ip_id.is_(None), 1), else_=0)),
-        func.sum(case(((Transaction.tx_type == "transfer") & Transaction.dst_account.is_(None), 1), else_=0)))).one()
+    missing = db.execute(
+        select(
+            func.sum(case((Transaction.device_id.is_(None), 1), else_=0)),
+            func.sum(case((Transaction.ip_id.is_(None), 1), else_=0)),
+            func.sum(case(((Transaction.tx_type == "transfer") & Transaction.dst_account.is_(None), 1), else_=0)),
+        )
+    ).one()
     buckets = [0, 50, 100, 250, 500, 1000, 2500, 5000, 10_000, 1e12]
     amount_hist = []
-    for lo, hi in zip(buckets, buckets[1:]):
+    for lo, hi in zip(buckets, buckets[1:], strict=False):
         c = db.scalar(select(func.count()).select_from(Transaction).where(Transaction.amount >= lo, Transaction.amount < hi))
         amount_hist.append({"range": f"{lo:,.0f}+" if hi >= 1e12 else f"{lo:,.0f}-{hi:,.0f}", "count": int(c)})
     uploads = db.scalars(select(Upload).order_by(Upload.created_at.desc()).limit(10)).all()
     return {
         "data_is_synthetic": by_source.get("synthetic", 0) > 0,
-        "transactions": int(n), "first": iso(first), "last": iso(last), "total_value": round(float(total or 0), 2),
-        "mean_amount": round(float(mean or 0), 2), "max_amount": round(float(mx or 0), 2),
+        "transactions": int(n),
+        "first": iso(first),
+        "last": iso(last),
+        "total_value": round(float(total or 0), 2),
+        "mean_amount": round(float(mean or 0), 2),
+        "max_amount": round(float(mx or 0), 2),
         "by_type": [{"type": t, "count": int(c), "value": round(float(v or 0), 2), "mean": round(float(m or 0), 2)} for t, c, v, m in by_type],
-        "by_source": by_source, "by_channel": by_channel,
-        "weekly": [{"week": str(w), "start": iso(s) if isinstance(s, datetime) else str(s)[:10], "count": int(c), "value": round(float(v or 0), 2)} for w, c, v, s in weekly],
+        "by_source": by_source,
+        "by_channel": by_channel,
+        "weekly": [
+            {"week": str(w), "start": iso(s) if isinstance(s, datetime) else str(s)[:10], "count": int(c), "value": round(float(v or 0), 2)}
+            for w, c, v, s in weekly
+        ],
         "amount_histogram": amount_hist,
         "quality": {"missing_device": int(missing[0] or 0), "missing_ip": int(missing[1] or 0), "transfers_without_receiver": int(missing[2] or 0)},
-        "uploads": [{"id": u.id, "filename": u.filename, "rows_received": u.rows_received, "rows_valid": u.rows_valid,
-                     "created_at": iso(u.created_at), "uploaded_by": u.uploaded_by} for u in uploads],
+        "uploads": [
+            {
+                "id": u.id,
+                "filename": u.filename,
+                "rows_received": u.rows_received,
+                "rows_valid": u.rows_valid,
+                "created_at": iso(u.created_at),
+                "uploaded_by": u.uploaded_by,
+            }
+            for u in uploads
+        ],
     }
 
 
@@ -129,7 +188,8 @@ def template():
         "transaction_id,timestamp,tx_type,src_account,dst_account,merchant_id,amount,currency,channel,device_id,ip_address\n"
         "TXU-0001,2026-06-29 10:15:00,transfer,ACC-000101,ACC-000202,,450.00,USD,online,DEV-00011,10.1.0.12\n"
         "TXU-0002,2026-06-29 10:40:00,payment,ACC-000202,,MER-0007,89.90,USD,card,DEV-00012,10.1.0.13\n",
-        headers={"Content-Disposition": 'attachment; filename="fraudnet_template.csv"'})
+        headers={"Content-Disposition": 'attachment; filename="fraudnet_template.csv"'},
+    )
 
 
 class TxIn(BaseModel):
@@ -166,13 +226,17 @@ def score_transaction(body: TxIn, request: Request, user: User = Depends(require
 
 
 @router.post("/upload")
-async def upload_csv(request: Request, file: UploadFile = File(...), user: User = Depends(require_role("analyst")),
-                     db: Session = Depends(get_db)):
+async def upload_csv(request: Request, file: UploadFile = File(...), user: User = Depends(require_role("analyst")), db: Session = Depends(get_db)):
     """Upload a CSV of transactions: validated, cleaned, persisted and scored."""
     s = get_settings()
     eng = require_engine()
     name = (file.filename or "upload.csv").replace("\\", "/").split("/")[-1][:200]
-    if not name.lower().endswith(".csv") or (file.content_type or "text/csv") not in ("text/csv", "application/vnd.ms-excel", "application/octet-stream", "text/plain"):
+    if not name.lower().endswith(".csv") or (file.content_type or "text/csv") not in (
+        "text/csv",
+        "application/vnd.ms-excel",
+        "application/octet-stream",
+        "text/plain",
+    ):
         raise HTTPException(400, detail="Only .csv files are accepted")
     limit = s.max_upload_mb * 1024 * 1024
     data = await file.read(limit + 1)
@@ -194,8 +258,7 @@ async def upload_csv(request: Request, file: UploadFile = File(...), user: User 
     db.commit()
     for tx in result.get("transactions", []):
         tx["reasons"] = decode_reasons(tx.pop("reason_mask", 0))
-    return {"validation": rep, "quality": dataset_quality(clean) if len(clean) else None, "result": result,
-            "accepted_types": list(TX_TYPES)}
+    return {"validation": rep, "quality": dataset_quality(clean) if len(clean) else None, "result": result, "accepted_types": list(TX_TYPES)}
 
 
 @router.get("/{transaction_id}")

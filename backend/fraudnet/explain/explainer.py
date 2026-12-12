@@ -91,8 +91,10 @@ def gnn_saliency(model: HeteroGNN, snap: GraphSnapshot, pos: int, columns: list[
     logits[pos].backward()
     grad = x_dict["account"].grad[pos].numpy()
     contrib = grad * x_dict["account"][pos].detach().numpy()
-    return {"method": "Gradient × input on the account's own features (after graph message passing), logit units",
-            "features": _contrib_rows(columns, contrib, raw_row, top)}
+    return {
+        "method": "Gradient × input on the account's own features (after graph message passing), logit units",
+        "features": _contrib_rows(columns, contrib, raw_row, top),
+    }
 
 
 def attention_neighbours(attention: dict, snap: GraphSnapshot, pos: int, risk: pd.Series, top: int = 10) -> list[dict]:
@@ -106,10 +108,17 @@ def attention_neighbours(attention: dict, snap: GraphSnapshot, pos: int, risk: p
             continue
         srcs, a = ei[0][m].numpy(), alpha[m].numpy()
         ids = snap.index[src_t][srcs]
-        for nid, w in zip(ids, a):
-            rows.append({"id": str(nid), "type": src_t, "relation": rel, "relation_label": RELATION_LABELS.get(rel, rel),
-                         "attention": round(float(w), 4),
-                         "risk": round(float(risk.get(nid, 0.0)), 4) if src_t == "account" else None})
+        for nid, w in zip(ids, a, strict=False):
+            rows.append(
+                {
+                    "id": str(nid),
+                    "type": src_t,
+                    "relation": rel,
+                    "relation_label": RELATION_LABELS.get(rel, rel),
+                    "attention": round(float(w), 4),
+                    "risk": round(float(risk.get(nid, 0.0)), 4) if src_t == "account" else None,
+                }
+            )
     rows.sort(key=lambda r: -r["attention"])
     return rows[:top]
 
@@ -126,29 +135,48 @@ def graph_evidence(t: Tables, account_id: str, risk: pd.Series, high: float, max
         for e in mine:
             n = int(deg.get(e, 1))
             accs = others.loc[others[key] == e, "account_id"].unique().tolist()
-            items.append({"id": e, "accounts": n, "hub": n > max_entity_degree,
-                          "other_accounts": sorted(accs, key=lambda a: -risk.get(a, 0))[:8] if n <= max_entity_degree else []})
+            items.append(
+                {
+                    "id": e,
+                    "accounts": n,
+                    "hub": n > max_entity_degree,
+                    "other_accounts": sorted(accs, key=lambda a: -risk.get(a, 0))[:8] if n <= max_entity_degree else [],
+                }
+            )
         out[name] = items
     tr = tx[(tx["tx_type"] == "transfer") & ((tx["src_account"] == account_id) | (tx["dst_account"] == account_id))]
-    cp = pd.concat([tr.loc[tr["src_account"] == account_id, ["dst_account", "amount"]].set_axis(["cp", "amount"], axis=1).assign(direction="out"),
-                    tr.loc[tr["dst_account"] == account_id, ["src_account", "amount"]].set_axis(["cp", "amount"], axis=1).assign(direction="in")])
+    cp = pd.concat(
+        [
+            tr.loc[tr["src_account"] == account_id, ["dst_account", "amount"]].set_axis(["cp", "amount"], axis=1).assign(direction="out"),
+            tr.loc[tr["dst_account"] == account_id, ["src_account", "amount"]].set_axis(["cp", "amount"], axis=1).assign(direction="in"),
+        ]
+    )
     agg = cp.groupby(["cp", "direction"])["amount"].agg(["size", "sum"]).reset_index()
     neighbours = []
     for r in agg.itertuples(index=False):
-        neighbours.append({"account_id": r.cp, "direction": r.direction, "transfers": int(r.size), "amount": round(float(r.sum), 2),
-                           "risk": round(float(risk.get(r.cp, 0.0)), 4)})
+        neighbours.append(
+            {
+                "account_id": r.cp,
+                "direction": r.direction,
+                "transfers": int(r.size),
+                "amount": round(float(r.sum), 2),
+                "risk": round(float(risk.get(r.cp, 0.0)), 4),
+            }
+        )
     neighbours.sort(key=lambda r: -r["risk"])
     shared_with = {a for items in out.values() for it in items for a in it["other_accounts"]}
     out["transfer_counterparties"] = neighbours[:15]
     out["suspicious_neighbours"] = sorted(
         [{"account_id": a, "risk": round(float(risk.get(a, 0)), 4), "link": "shared device/IP"} for a in shared_with if risk.get(a, 0) >= high]
         + [{"account_id": n["account_id"], "risk": n["risk"], "link": f"transfers ({n['direction']})"} for n in neighbours if n["risk"] >= high],
-        key=lambda r: -r["risk"])[:12]
+        key=lambda r: -r["risk"],
+    )[:12]
     return out
 
 
-def narrative(account_id: str, score: float, tier: str, model_label: str, top_features: list[dict], evidence: dict,
-              ring: dict | None, attention: list[dict]) -> list[str]:
+def narrative(
+    account_id: str, score: float, tier: str, model_label: str, top_features: list[dict], evidence: dict, ring: dict | None, attention: list[dict]
+) -> list[str]:
     """Plain-English explanation for analysts."""
     lines = [f"{account_id} has a {tier.upper()} fraud risk score of {score:.0%} from the {model_label} model."]
     ups = [f for f in top_features if f["contribution"] > 0][:3]
@@ -187,4 +215,3 @@ def account_flow_summary(t: Tables, account_id: str) -> dict:
         "first_seen": None if mine.empty else mine["timestamp"].min().isoformat(),
         "last_seen": None if mine.empty else mine["timestamp"].max().isoformat(),
     }
-
